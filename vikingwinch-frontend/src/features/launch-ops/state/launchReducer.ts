@@ -29,16 +29,6 @@ export const launchReducer = (state: LaunchState, action: LaunchAction): LaunchS
                 rightHistory: action.payload.right,
             };
         }
-        case 'ADD_REMARK': {
-            const { drum, id, remark } = action.payload;
-            const updateHistory = (history: typeof state.leftHistory) =>
-                history.map(record => record.id === id ? { ...record, remark } : record);
-
-            if (drum === 'left') {
-                return { ...state, leftHistory: updateHistory(state.leftHistory) };
-            }
-            return { ...state, rightHistory: updateHistory(state.rightHistory) };
-        }
         default:
             return state;
     }

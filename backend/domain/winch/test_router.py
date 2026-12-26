@@ -164,7 +164,7 @@ async def test_get_bf_info_with_prior_day_correction(db_session):
 
     # Day 1: normal launch 10, then correction 50
     l1 = Launch(squadron_id="700 VGS", winch_id=700, drum="left", launch_number=10, timestamp=datetime(2026, 6, 1, 9, 0, 0), operator_sn="SN700")
-    c1 = Launch(squadron_id="700 VGS", winch_id=700, drum="left", launch_number=50, remarks="corrected brought forward", timestamp=datetime(2026, 6, 1, 9, 30, 0), operator_sn="SN700")
+    c1 = Launch(squadron_id="700 VGS", winch_id=700, drum="left", launch_number=50, remarks=["corrected brought forward"], timestamp=datetime(2026, 6, 1, 9, 30, 0), operator_sn="SN700")
     db_session.add_all([l1, c1])
     await db_session.commit()
 

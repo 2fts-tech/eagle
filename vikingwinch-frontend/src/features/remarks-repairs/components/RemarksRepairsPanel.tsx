@@ -1,6 +1,5 @@
 import React, {useState} from 'react';
 import {Box, Button, Stack} from '@mui/material';
-import type {DrumPosition} from '../../../core/types';
 import type {DrumLaunchStatus, PanelType} from '../types';
 import {RemarksPanel} from './RemarksPanel.tsx';
 import {RepairsPanel} from './RepairsPanel.tsx';
@@ -8,13 +7,12 @@ import {elevatedPanel, getTabButtonStyles} from '../../../themes/styles.ts';
 import type {SxProps, Theme} from '@mui/material/styles';
 
 type RemarksRepairsPanelProps = {
-    addRemark: (remark: string | null, drum: DrumPosition) => Promise<void>;
-    isLoading: boolean;
+    winchId: number;
     derived: DrumLaunchStatus;
     squadronId: string;
 };
 
-export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ addRemark, isLoading, derived, squadronId }) => {
+export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, derived, squadronId }) => {
     const [activePanel, setActivePanel] = useState<PanelType>(null);
 
     const handleToggle = (panel: PanelType) => {
@@ -49,11 +47,10 @@ export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ addRem
                 ] as SxProps<Theme>}
             >
                 <Box sx={{display: activePanel === 'remarks' ? 'block' : 'none'}}>
-                    <RemarksPanel addRemark={addRemark} isLoading={isLoading} derived={derived}/>
+                    <RemarksPanel winchId={winchId} derived={derived}/>
                 </Box>
                 <Box sx={{display: activePanel === 'repairs' ? 'block' : 'none'}}>
-                    <RepairsPanel addRemark={addRemark} isLoading={isLoading} derived={derived}
-                                  squadronId={squadronId}/>
+                    <RepairsPanel winchId={winchId} derived={derived} squadronId={squadronId}/>
                 </Box>
             </Box>
         </Box>

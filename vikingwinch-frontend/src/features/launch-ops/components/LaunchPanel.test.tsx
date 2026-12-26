@@ -32,7 +32,6 @@ vi.mock('../hooks/useLaunchOps.ts', () => ({
         rightHistory: [],
         executeLaunch: mockExecuteLaunch,
         undoLaunch: mockUndoLaunch,
-        addRemarkToState: vi.fn(),
     })
 }));
 

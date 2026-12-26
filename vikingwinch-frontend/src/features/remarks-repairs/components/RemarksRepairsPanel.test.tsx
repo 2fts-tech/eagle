@@ -3,21 +3,22 @@ import { describe, it, expect, vi } from 'vitest';
 import RemarksRepairsPanel from './RemarksRepairsPanel.tsx';
 import type { DrumLaunchStatus } from '../types';
 
+vi.mock('../../../core/http/operatorsClient.ts', () => ({getOperatorsForSquadron: vi.fn(() => new Promise(() => {}))}));
+
 describe('RemarksRepairsPanel', () => {
-    const mockAddRemark = vi.fn();
     const mockDerived: DrumLaunchStatus = {
         leftLastRecord: { id: 1 },
         rightLastRecord: { id: 2 },
     };
 
     it('renders Remarks and Repairs toggle buttons', () => {
-        render(<RemarksRepairsPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
         expect(screen.getByRole('button', { name: /Remarks/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Repairs/i })).toBeInTheDocument();
     });
 
     it('toggles Remarks panel', () => {
-        render(<RemarksRepairsPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
         
         // Starts with no panel showing
         expect(screen.getByPlaceholderText('Enter launch remarks...')).not.toBeVisible();
@@ -35,7 +36,7 @@ describe('RemarksRepairsPanel', () => {
     });
 
     it('toggles Repairs panel', () => {
-        render(<RemarksRepairsPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
         
         expect(screen.getByText('Repair details')).not.toBeVisible();
 

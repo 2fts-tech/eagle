@@ -1,5 +1,5 @@
-"""Who may record launches, how they are numbered and what a remark becomes. No database needed."""
-from dataclasses import asdict, replace
+"""Who may record launches, how they are numbered, and what can be added to them. No database needed."""
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from itertools import count
 from unittest.mock import Mock, call
@@ -9,8 +9,8 @@ import pytest
 from core.errors import Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from domain.day_log.entities import DayLog
-from domain.launch.entities import Launch, NewLaunch
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate
+from domain.launch.entities import Launch, NewLaunch, Repair
+from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
 from domain.launch.service import LaunchService
 from domain.operator.entities import Operator
 from domain.winch.entities import Winch
@@ -24,7 +24,7 @@ BYPASS = replace(CALLER, bypass_authorization=True)
 
 LAUNCH = LaunchCreate(squadron_id=SQN_A, winch_id=1, operator_sn="OP-A", drum="left")
 SAVED = Launch(launch_id=1, launch_number=8, squadron_id=SQN_A, winch_id=1, drum="left",
-               timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn="OP-A", remarks=None)
+               timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn="OP-A")
 SAVED_B = replace(SAVED, launch_id=2, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B")
 
 WINCH_REFUSED = "Operator is not authorized for this winch"
@@ -56,7 +56,7 @@ def launches(repos, tx):
     repos.day_logs.latest_inspection.return_value = day_log("di")
     repos.launches.get.side_effect = {1: SAVED, 2: SAVED_B}.get
     ids = count(1)
-    repos.launches.add.side_effect = lambda launch: Launch(launch_id=next(ids), **asdict(launch))
+    repos.launches.add.side_effect = lambda launch: Launch(launch_id=next(ids), **vars(launch))
     return LaunchService(tx, now=lambda: NOW)
 
 
@@ -77,8 +77,8 @@ async def test_a_launch_takes_the_next_number_for_its_drum(last, number, repos, 
     launch = await launches.create_launch(CALLER, LAUNCH)
 
     new = NewLaunch(launch_number=number, squadron_id=SQN_A, winch_id=1, drum="left", timestamp=NOW,
-                    operator_sn="OP-A", remarks=None)
-    assert launch == Launch(launch_id=1, **asdict(new))
+                    operator_sn="OP-A")
+    assert launch == Launch(launch_id=1, **vars(new))
     repos.launches.add.assert_awaited_once_with(new)
 
 
@@ -160,7 +160,7 @@ async def test_the_time_is_the_real_utc_time_unless_told_otherwise(tx, launches)
 
 def correction(drum: str, number: int, **changes) -> NewLaunch:
     new = NewLaunch(launch_number=number, squadron_id=SQN_A, winch_id=1, drum=drum,
-                    timestamp=datetime(2026, 6, 5, 23, 59, 59), operator_sn="OP-A", remarks="corrected brought forward")
+                    timestamp=datetime(2026, 6, 5, 23, 59, 59), operator_sn="OP-A", remarks=["corrected brought forward"])
     return replace(new, **changes)
 
 
@@ -177,7 +177,7 @@ async def test_each_corrected_drum_is_saved_as_the_last_launch_of_yesterday(numb
     created = await launches.create_corrections(CALLER, LaunchCorrectionCreate(winch_id=1, **numbers))
 
     first_id = created[0].launch_id
-    assert created == [Launch(launch_id=first_id + i, **asdict(new)) for i, new in enumerate(saved)]
+    assert created == [Launch(launch_id=first_id + i, **vars(new)) for i, new in enumerate(saved)]
     assert repos.launches.add.await_args_list == [call(new) for new in saved] * times
 
 
@@ -193,7 +193,7 @@ async def test_a_correction_falls_back_to_who_signed_the_inspection(given, used,
 
     [created] = await launches.create_corrections(BYPASS, LaunchCorrectionCreate(winch_id=1, left=5, **given))
 
-    assert created == Launch(launch_id=1, **asdict(correction("left", 5, **used)))
+    assert created == Launch(launch_id=1, **vars(correction("left", 5, **used)))
     repos.day_logs.latest_inspection.assert_awaited_once_with(1, DAY)
 
 
@@ -251,45 +251,99 @@ async def test_nothing_is_recorded_once_someone_else_signs_on(record, repos, lau
     repos.day_logs.current_sign_on.assert_awaited_once_with(1, DAY)
 
 
-# --- Remarks and undo ---
+# --- Remarks, repairs and undo ---
+
+ROPE = Repair(text="rope", worker_sn="OP-A", supervisor_sn="OP-A2")
 
 
-def remark(launches, launch_id: int = 1):
-    return launches.add_remark(CALLER, RemarkCreate(launch_id=launch_id, remark="late release"))
+def remark(launches, winch_id: int = 1, launch_id: int = 1):
+    return launches.add_remark(CALLER, winch_id, launch_id, RemarkCreate(text="late release"))
 
 
-def undo(launches, launch_id: int = 1):
-    return launches.delete(CALLER, launch_id)
+def repair(launches, winch_id: int = 1, launch_id: int = 1, **changes):
+    return launches.add_repair(CALLER, winch_id, launch_id, RepairCreate(**{**vars(ROPE), **changes}))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("before", "after"), [
-    (None, "late release"), ("PLF", "PLF, late release"), ("", ", late release"),
-])
-async def test_a_remark_is_added_after_what_is_already_there(before, after, repos, launches):
-    launch = replace(SAVED, remarks=before)
+@pytest.mark.parametrize("before", [[], ["PLF"]])
+async def test_a_remark_is_added_after_the_ones_already_there(before, repos, tx, launches):
+    tx.times = 2  # a database that retries runs it all again
+    launch = replace(SAVED, remarks=before, repairs=[ROPE])
     repos.launches.get.side_effect = {1: launch}.get
 
-    assert await remark(launches) == replace(launch, remarks=after)
-    repos.launches.set_remarks.assert_awaited_once_with(1, after)
+    assert await remark(launches) == replace(launch, remarks=[*before, "late release"])
+    assert repos.launches.set_remarks.await_args_list == [call(1, [*before, "late release"])] * 2
+    repos.launches.set_repairs.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_repair_is_added_after_the_ones_already_there(repos, tx, launches):
+    tx.times = 2
+    earlier = replace(ROPE, text="shackle")
+    launch = replace(SAVED, remarks=["PLF"], repairs=[earlier])
+    repos.launches.get.side_effect = {1: launch}.get
+
+    assert await repair(launches) == replace(launch, repairs=[earlier, ROPE])
+    assert repos.launches.set_repairs.await_args_list == [call(1, [earlier, ROPE])] * 2
+    repos.launches.set_remarks.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", [remark, repair])
+async def test_the_winch_is_locked_before_its_launch_is_read(write, repos, launches):
+    """Otherwise two remarks sent at once would both add to the same list, and one would be lost."""
+    calls = Mock()
+    for name, repository in vars(repos).items():
+        calls.attach_mock(repository, name)
+
+    await write(launches)
+
+    assert calls.mock_calls[0] == call.winches.lock(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", [remark, repair])
+async def test_a_launch_the_caller_may_not_add_to_is_refused(write, repos, launches):
+    await assert_refused(write(launches, winch_id=99), NotFound, "Winch not found")
+    await assert_refused(write(launches, winch_id=2, launch_id=2), Forbidden, WINCH_REFUSED)
+    await assert_refused(write(launches, launch_id=99), NotFound, "Launch not found")
+    await assert_refused(write(launches, launch_id=2), NotFound, "Launch not found")  # on another winch
+
+    repos.launches.set_remarks.assert_not_awaited()
+    repos.launches.set_repairs.assert_not_awaited()
+
+
+SAME_PERSON = "A repair must be supervised by someone other than the worker."
+NOT_IN_SQUADRON = "The worker and the supervisor must both be in this winch's squadron."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("changes", "error", "message"), [
+    pytest.param({"launch_id": 99, "supervisor_sn": "OP-A"}, NotFound, "Launch not found", id="launch-missing"),
+    pytest.param({"worker_sn": "OP-B", "supervisor_sn": "OP-B"}, RuleViolation, SAME_PERSON, id="same-person"),
+    pytest.param({"worker_sn": "OP-B"}, RuleViolation, NOT_IN_SQUADRON, id="worker-in-other-squadron"),
+    pytest.param({"supervisor_sn": "OP-B"}, RuleViolation, NOT_IN_SQUADRON, id="supervisor-in-other-squadron"),
+    pytest.param({"worker_sn": "GHOST"}, RuleViolation, NOT_IN_SQUADRON, id="worker-missing"),
+    pytest.param({"supervisor_sn": "GHOST"}, RuleViolation, NOT_IN_SQUADRON, id="supervisor-missing"),
+])
+async def test_repair_refusals_run_in_order(changes, error, message, repos, launches):
+    await assert_refused(repair(launches, **changes), error, message)
+
+    repos.launches.set_repairs.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_undo_deletes_the_launch(repos, launches):
-    await undo(launches)
+    await launches.delete(CALLER, 1)
 
     repos.launches.delete.assert_awaited_once_with(1)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("write", "missing"), [
-    (remark, "No previous launch"), (undo, "Launch not found"),
-])
-async def test_a_launch_the_caller_may_not_change_is_refused(write, missing, repos, launches):
-    await assert_refused(write(launches, 99), NotFound, missing)
-    await assert_refused(write(launches, SAVED_B.launch_id), Forbidden, WINCH_REFUSED)
+async def test_undoing_a_launch_the_caller_may_not_change_is_refused(repos, launches):
+    await assert_refused(launches.delete(CALLER, 99), NotFound, "Launch not found")
+    await assert_refused(launches.delete(CALLER, SAVED_B.launch_id), Forbidden, WINCH_REFUSED)
 
-    repos.launches.set_remarks.assert_not_awaited()
     repos.launches.delete.assert_not_awaited()
 
 

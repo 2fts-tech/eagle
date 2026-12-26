@@ -7,18 +7,18 @@ import {
     darkTextFieldStyles,
     responsiveActionRowSx,
 } from '../../../themes/styles.ts';
+import {postRepair} from '../api/remarksClient';
 import type {DrumPosition, OperatorRead} from '../../../core/types';
 import type {DrumLaunchStatus} from '../types';
 import {getOperatorsForSquadron} from '../../../core/http/operatorsClient.ts';
 
 type RepairsPanelProps = {
-    addRemark: (remark: string | null, drum: DrumPosition) => Promise<void>;
-    isLoading: boolean;
+    winchId: number;
     derived: DrumLaunchStatus;
     squadronId: string;
 };
 
-export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading, derived, squadronId }) => {
+export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, squadronId }) => {
     const [repair, setRepair] = useState<string>('');
     const [drum, setDrum] = useState<DrumPosition>('left');
 
@@ -27,6 +27,7 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading
     const [supervisor, setSupervisor] = useState<string>('');
 
     const [localError, setLocalError] = useState<string | null>(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [isFetchingOperators, setIsFetchingOperators] = useState(Boolean(squadronId));
 
     const [prevSquadronId, setPrevSquadronId] = useState(squadronId);
@@ -39,7 +40,6 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading
     }
 
     const targetRecord = drum === 'left' ? derived.leftLastRecord : derived.rightLastRecord;
-    const hasLaunches = !!targetRecord;
 
     useEffect(() => {
         if (!squadronId) return;
@@ -67,22 +67,23 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading
     }, [squadronId]);
 
     const handleSubmit = async () => {
-        if (!repair.trim() || !hasLaunches || !worker || !supervisor) return;
-
-        const remarkText = `Repair: ${repair} | Worker: ${worker} | Sup: ${supervisor}`;
+        if (!targetRecord) return;
 
         setLocalError(null);
+        setIsSubmitting(true);
         try {
-            await addRemark(remarkText, drum);
+            await postRepair(winchId, targetRecord.id, {text: repair, worker_sn: worker, supervisor_sn: supervisor});
             setRepair('');
             setWorker('');
             setSupervisor('');
         } catch (err) {
             setLocalError(err instanceof Error ? err.message : 'Failed to submit repair');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
-    const isSubmitDisabled = isLoading || !repair.trim() || !hasLaunches || !worker || !supervisor || worker === supervisor;
+    const isSubmitDisabled = isSubmitting || !repair.trim() || !targetRecord || !worker || !supervisor || worker === supervisor;
 
     return (
         <Box sx={{ mt: 2 }}>
@@ -164,7 +165,7 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading
                     <DrumToggleGroup value={drum} onChange={setDrum}/>
                 </Box>
 
-                {!hasLaunches && (
+                {!targetRecord && (
                     <Typography variant="subtitle2">
                         No launches yet
                     </Typography>
@@ -177,7 +178,7 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ addRemark, isLoading
                     color="primary"
                     sx={{textTransform: 'none', borderRadius: 2}}
                 >
-                    {isLoading ? 'Submitting...' : 'Sign as Supervisor'}
+                    {isSubmitting ? 'Submitting...' : 'Sign as Supervisor'}
                 </Button>
             </Box>
         </Box>

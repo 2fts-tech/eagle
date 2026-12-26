@@ -105,10 +105,6 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
         dispatch({ type: 'HYDRATE_HISTORY', payload: { left, right } });
     }, []);
 
-    const addRemarkToState = useCallback((drum: DrumPosition, id: number, remark: string | null) => {
-        dispatch({ type: 'ADD_REMARK', payload: { drum, id, remark } });
-    }, []);
-
     return (
         <LaunchOpsContext.Provider
             value={{
@@ -119,7 +115,6 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
                 executeLaunch,
                 undoLaunch,
                 hydrateHistory,
-                addRemarkToState,
             }}
         >
             {children}

@@ -7,13 +7,13 @@ from core.errors import Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from database.transaction import TransactionRunner
 from domain.auth.service import AuthorizationService
-from domain.launch.entities import Launch, NewLaunch
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate
+from domain.launch.entities import Launch, NewLaunch, Repair
+from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
 from domain.repositories import Repos
 
 
 class LaunchService:
-    """Recording a launch or correction locks the winch first, so nothing else can be recorded or
+    """Everything that saves or adds to a launch locks the winch first, so nothing else can be recorded or
     finished meanwhile. The clock is read after the lock, which keeps times in the same order as numbers.
     """
 
@@ -32,8 +32,11 @@ class LaunchService:
     async def delete(self, principal: Principal, launch_id: int) -> None:
         await self._tx.run(lambda repos: self._delete(repos, principal, launch_id))
 
-    async def add_remark(self, principal: Principal, payload: RemarkCreate) -> Launch:
-        return await self._tx.run(lambda repos: self._add_text(repos, principal, payload.launch_id, payload.remark))
+    async def add_remark(self, principal: Principal, winch_id: int, launch_id: int, payload: RemarkCreate) -> Launch:
+        return await self._tx.run(lambda repos: self._add_remark(repos, principal, winch_id, launch_id, payload))
+
+    async def add_repair(self, principal: Principal, winch_id: int, launch_id: int, payload: RepairCreate) -> Launch:
+        return await self._tx.run(lambda repos: self._add_repair(repos, principal, winch_id, launch_id, payload))
 
     async def list_for_day(self, principal: Principal, winch_id: int, day: date) -> list[Launch]:
         return await self._tx.run(lambda repos: self._list_for_day(repos, principal, winch_id, day))
@@ -57,7 +60,6 @@ class LaunchService:
             drum=payload.drum,
             timestamp=now,
             operator_sn=payload.operator_sn,
-            remarks=None,
         ))
 
     async def _create_corrections(
@@ -89,7 +91,7 @@ class LaunchService:
                 drum=drum,
                 timestamp=last_night,
                 operator_sn=operator_sn,
-                remarks="corrected brought forward",
+                remarks=["corrected brought forward"],
             ))
             for drum, number in (("left", payload.left), ("right", payload.right))
             if number is not None
@@ -106,14 +108,35 @@ class LaunchService:
         await self._authz.winch(repos, principal, launch.winch_id)
         await repos.launches.delete(launch_id)
 
-    async def _add_text(self, repos: Repos, principal: Principal, launch_id: int, text: str) -> Launch:
-        launch = await repos.launches.get(launch_id)
-        if launch is None:
-            raise NotFound("No previous launch")
-        await self._authz.winch(repos, principal, launch.winch_id)
-        remarks = text if launch.remarks is None else f"{launch.remarks}, {text}"
+    async def _add_remark(
+        self, repos: Repos, principal: Principal, winch_id: int, launch_id: int, payload: RemarkCreate
+    ) -> Launch:
+        await self._authz.lock_winch(repos, principal, winch_id)
+        launch = await self._launch_on(repos, winch_id, launch_id)
+        remarks = [*launch.remarks, payload.text]
         await repos.launches.set_remarks(launch_id, remarks)
         return replace(launch, remarks=remarks)
+
+    async def _add_repair(
+        self, repos: Repos, principal: Principal, winch_id: int, launch_id: int, payload: RepairCreate
+    ) -> Launch:
+        winch = await self._authz.lock_winch(repos, principal, winch_id)
+        launch = await self._launch_on(repos, winch_id, launch_id)
+        if payload.worker_sn == payload.supervisor_sn:
+            raise RuleViolation("A repair must be supervised by someone other than the worker.")
+        for service_no in (payload.worker_sn, payload.supervisor_sn):
+            person = await repos.operators.get(service_no)
+            if person is None or person.squadron_id != winch.squadron_id:
+                raise RuleViolation("The worker and the supervisor must both be in this winch's squadron.")
+        repairs = [*launch.repairs, Repair(**payload.model_dump())]
+        await repos.launches.set_repairs(launch_id, repairs)
+        return replace(launch, repairs=repairs)
+
+    async def _launch_on(self, repos: Repos, winch_id: int, launch_id: int) -> Launch:
+        launch = await repos.launches.get(launch_id)
+        if launch is None or launch.winch_id != winch_id:
+            raise NotFound("Launch not found")
+        return launch
 
     async def _list_for_day(self, repos: Repos, principal: Principal, winch_id: int, day: date) -> list[Launch]:
         await self._authz.winch(repos, principal, winch_id)

@@ -9,8 +9,7 @@ export interface LaunchState {
 export type LaunchAction =
     | { type: 'RECORD_LAUNCH'; payload: { drum: DrumPosition; record: LaunchRecord } }
     | { type: 'UNDO_LAUNCH'; payload: { drum: DrumPosition } }
-    | { type: 'HYDRATE_HISTORY'; payload: { left: LaunchRecord[]; right: LaunchRecord[] } }
-    | { type: 'ADD_REMARK'; payload: { drum: DrumPosition; id: number; remark: string | null } };
+    | { type: 'HYDRATE_HISTORY'; payload: { left: LaunchRecord[]; right: LaunchRecord[] } };
 
 export interface DerivedWinchState {
   leftTotal: number;

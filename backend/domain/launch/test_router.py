@@ -148,22 +148,6 @@ async def test_delete_launch_success(db_session):
     assert result.scalar() == 0
 
 @pytest.mark.asyncio
-async def test_add_remark_success(db_session):
-    await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn6')"))
-    await db_session.execute(text("INSERT INTO winches (id, registration, squadron_id) VALUES (891, 'Winch 891', 'sqn6')"))
-    await db_session.execute(text("INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualification_level) VALUES ('op4', 'oid4', 'Op4', 'sqn6', 'operator')"))
-    await db_session.execute(text("INSERT INTO launches (launch_id, squadron_id, winch_id, drum, launch_number, timestamp, operator_sn) VALUES (100, 'sqn6', 891, 'left', 1, '2023-01-01', 'op4')"))
-    await db_session.commit()
-
-    payload = {"launch_id": 100, "remark": "Test remark"}
-    async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches/remarks", json=payload)
-        assert response.status_code == 200
-    
-    result = await db_session.execute(text("SELECT remarks FROM launches WHERE launch_id = 100"))
-    assert result.scalar() == "Test remark"
-
-@pytest.mark.asyncio
 async def test_create_launch_correction_both_drums_success(db_session):
     now = datetime.now(timezone.utc).isoformat()
     await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn8')"))
@@ -185,13 +169,11 @@ async def test_create_launch_correction_both_drums_success(db_session):
         assert len(data) == 2
         assert data[0]["drum"] == "left"
         assert data[0]["launch_number"] == 50
-        assert data[0]["remarks"] == "corrected brought forward"
         assert data[0]["operator_sn"] == "op8"
         assert data[0]["squadron_id"] == "sqn8"
 
         assert data[1]["drum"] == "right"
         assert data[1]["launch_number"] == 80
-        assert data[1]["remarks"] == "corrected brought forward"
 
 
 @pytest.mark.asyncio
@@ -257,7 +239,6 @@ async def test_create_launch_correction_single_drum_left(db_session):
         assert len(data) == 1
         assert data[0]["drum"] == "left"
         assert data[0]["launch_number"] == 12
-        assert data[0]["remarks"] == "corrected brought forward"
 
 
 @pytest.mark.asyncio
@@ -282,7 +263,6 @@ async def test_create_launch_correction_single_drum_right(db_session):
         assert len(data) == 1
         assert data[0]["drum"] == "right"
         assert data[0]["launch_number"] == 25
-        assert data[0]["remarks"] == "corrected brought forward"
 
 
 @pytest.mark.asyncio

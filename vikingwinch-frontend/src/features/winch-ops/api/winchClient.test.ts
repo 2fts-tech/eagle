@@ -1,7 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {getBroughtForward, getWinch} from './winchClient';
+import {getBroughtForward, getExport} from './winchClient';
 import {apiFetch} from '../../../core/http/fetchClient';
-import type {WinchRead} from '../types';
 
 vi.mock('../../../core/http/fetchClient', () => ({
     apiFetch: vi.fn(),
@@ -12,14 +11,10 @@ describe('winchClient', () => {
         vi.clearAllMocks();
     });
 
-    it('getWinch calls /winches/:winchId', async () => {
-        const mockWinch: WinchRead = { id: 2, squadron_id: '621 VGS', registration: 'W2' };
-        vi.mocked(apiFetch).mockResolvedValue(mockWinch);
+    it('getExport loads one winch and day', async () => {
+        await getExport(2, '2026-09-16');
 
-        const result = await getWinch(2);
-
-        expect(apiFetch).toHaveBeenCalledWith('/winches/2');
-        expect(result).toEqual(mockWinch);
+        expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/2/export?day=2026-09-16');
     });
 
     it('getBroughtForward calls /winch/:id/bf_info?day=:day', async () => {

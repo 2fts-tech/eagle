@@ -1,21 +1,7 @@
 import ExcelJS from 'exceljs';
 import {saveAs} from 'file-saver';
 import winchLogTemplateUrl from '../../assets/winch_log.xltx?url';
-import type {LaunchRecord} from '../../features/launch-ops/types';
-import {getBroughtForward, getWinch} from '../../features/winch-ops/api/winchClient.ts';
-import {getDayLog} from '../../features/day-ops/api/dayOpsClient.ts';
-import {getOperatorsForSquadron} from '../../core/http/operatorsClient.ts';
-
-export interface WinchLogState {
-    squadron: string;
-    winchId: number | null;
-    operatorSn: string;
-    traineeSn: string | null;
-    leftHistory: LaunchRecord[];
-    rightHistory: LaunchRecord[];
-    dayFinished: boolean;
-    activeLauncherSn: string;
-}
+import {getExport} from '../../features/winch-ops/api/winchClient.ts';
 
 const CELLS = {
     UNIT: 'F2',
@@ -24,228 +10,134 @@ const CELLS = {
     DATE: 'E6',
     DI_HOURS: 'I6',
     FINISH_HOURS: 'I7',
+    TOTAL_LAUNCHES: 'L8',
     BF_LEFT: 'D9',
     BF_RIGHT: 'E9',
-    LAUNCH_START_ROW: 14,
     OPERATOR_START_ROW: 31,
 };
+const MAX_SIGN_ONS = 5;
+const FIRST_SHEET_ROWS = 15;
+const OTHER_SHEET_ROWS = 20;
 
-const formatUKTime = (timestampStr: string): string => {
-    const d = new Date(timestampStr.endsWith('Z') ? timestampStr : timestampStr + 'Z');
-    if (isNaN(d.getTime())) return '';
-    return new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Europe/London',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-    }).format(d);
-};
+const ukTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
 
-export const exportLog = async (state: WinchLogState): Promise<void> => {
-    if (!state.winchId) throw new Error('No winch selected');
+const getInitials = (name: string) => name.split(' ').map(n => n[0]).join('').toUpperCase();
+
+/** Fill in the winch log spreadsheet for one winch and day, and download it. */
+export const exportLog = async (winchId: number, day: string): Promise<void> => {
     try {
-        const today = new Date();
-        const year = today.getFullYear();
-        const month = String(today.getMonth() + 1).padStart(2, '0');
-        const day = String(today.getDate()).padStart(2, '0');
-        const todayStr = `${year}-${month}-${day}`;
-
-        const [winch, dayLogs, operators, bf] = await Promise.all([
-            getWinch(state.winchId),
-            getDayLog(state.winchId, todayStr),
-            getOperatorsForSquadron(state.squadron),
-            getBroughtForward(state.winchId, todayStr),
+        const [log, template] = await Promise.all([
+            getExport(winchId, day),
+            fetch(winchLogTemplateUrl).then(response => response.arrayBuffer()),
         ]);
 
-        const opMap = new Map(operators.map(op => [op.service_no, op.name]));
-        const getName = (sn: string | null) => sn ? (opMap.get(sn) || sn) : null;
-
-        const response = await fetch(winchLogTemplateUrl);
-        const arrayBuffer = await response.arrayBuffer();
-
         const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(arrayBuffer);
+        await workbook.xlsx.load(template);
 
         const sheet = workbook.worksheets[0];
 
-        sheet.getCell(CELLS.UNIT).value = state.squadron;
-        sheet.getCell(CELLS.WINCH_ID).value = state.winchId;
-        sheet.getCell(CELLS.REGISTRATION).value = winch.registration;
-        sheet.getCell(CELLS.DATE).value = `${today.getDate().toString().padStart(2, '0')}/${(today.getMonth() + 1).toString().padStart(2, '0')}/${today.getFullYear()}`;
+        sheet.getCell(CELLS.UNIT).value = log.squadron_id;
+        sheet.getCell(CELLS.WINCH_ID).value = log.winch.id;
+        sheet.getCell(CELLS.REGISTRATION).value = log.winch.registration;
+        sheet.getCell(CELLS.DATE).value = log.day.split('-').reverse().join('/');
+        sheet.getCell(CELLS.DI_HOURS).value = log.inspection_hours ?? '';
+        sheet.getCell(CELLS.FINISH_HOURS).value = log.finish_hours ?? '';
+        sheet.getCell(CELLS.BF_LEFT).value = log.brought_forward.left ?? '';
+        sheet.getCell(CELLS.BF_RIGHT).value = log.brought_forward.right ?? '';
 
-        const diLog = dayLogs.find(log => log.type === 'di');
-        const finishLog = dayLogs.find(log => log.type === 'finish_day');
-        const cableCheckLog = dayLogs.find(log => log.type === 'cable_check');
-
-        sheet.getCell(CELLS.DI_HOURS).value = diLog?.hours ?? '';
-        sheet.getCell(CELLS.FINISH_HOURS).value = finishLog?.hours ?? '';
-
-        if (diLog) {
-            sheet.getCell('D12').value = getName(diLog.operator_sn);
-            sheet.getCell('F12').value = getName(diLog.operator_sn);
+        if (log.inspected_by) {
+            sheet.getCell('D12').value = log.inspected_by.name;
+            sheet.getCell('F12').value = log.inspected_by.name;
+        }
+        if (log.cable_checked_by) {
+            sheet.getCell('H12').value = log.cable_checked_by.name;
+            sheet.getCell('J12').value = log.cable_checked_by.name;
         }
 
-        if (cableCheckLog) {
-            const cableCheckOperatorName = getName(cableCheckLog.operator_sn);
-            sheet.getCell('H12').value = cableCheckOperatorName;
-            sheet.getCell('J12').value = cableCheckOperatorName;
-        }
+        const drums = [
+            {column: 'D', label: 'D1', launches: log.launches.left, lastNumber: log.brought_forward.left ?? 0},
+            {column: 'E', label: 'D2', launches: log.launches.right, lastNumber: log.brought_forward.right ?? 0},
+        ];
+        const seenDrivers = new Set<string>();
 
-        const leftHistory = state.leftHistory;
-        const rightHistory = state.rightHistory;
-
-        sheet.getCell(CELLS.BF_LEFT).value = bf.left ?? '';
-        sheet.getCell(CELLS.BF_RIGHT).value = bf.right ?? '';
-
-        const getInitials = (name: string) => name.split(' ').map(n => n[0]).join('').toUpperCase();
-
-        let lastLeftNumber: number | string = bf.left ?? 0;
-        let lastRightNumber: number | string = bf.right ?? 0;
-        const seenOperators = new Set<string>();
-
-        const maxLaunches = Math.max(15, leftHistory.length, rightHistory.length);
-        const totalSheetsNeeded = maxLaunches <= 15 ? 1 : 1 + Math.ceil((maxLaunches - 15) / 20);
-        const totalSheetsAvailable = workbook.worksheets.length;
-        const totalSheets = Math.min(totalSheetsNeeded, totalSheetsAvailable);
-
+        const maxLaunches = Math.max(FIRST_SHEET_ROWS, ...drums.map(drum => drum.launches.length));
+        const totalSheets = Math.min(
+            1 + Math.ceil((maxLaunches - FIRST_SHEET_ROWS) / OTHER_SHEET_ROWS),
+            workbook.worksheets.length,
+        );
         for (let s = 0; s < totalSheets; s++) {
             workbook.worksheets[s].getCell('K2').value = totalSheets;
         }
 
-        const totalRows = Math.min(15 + (totalSheetsAvailable - 1) * 20, maxLaunches);
+        const totalRows = Math.min(FIRST_SHEET_ROWS + (workbook.worksheets.length - 1) * OTHER_SHEET_ROWS, maxLaunches);
 
         for (let i = 0; i < totalRows; i++) {
-            const leftLaunch = leftHistory[i];
-            const rightLaunch = rightHistory[i];
+            const onFirstSheet = i < FIRST_SHEET_ROWS;
+            const rowOnSheet = onFirstSheet ? i : (i - FIRST_SHEET_ROWS) % OTHER_SHEET_ROWS;
+            const currentSheet = workbook.worksheets[onFirstSheet ? 0 : 1 + Math.floor((i - FIRST_SHEET_ROWS) / OTHER_SHEET_ROWS)];
+            const row = (onFirstSheet ? 14 : 8) + rowOnSheet;
 
-            const sheetIndex = i < 15 ? 0 : 1 + Math.floor((i - 15) / 20);
-            const currentSheet = workbook.worksheets[sheetIndex];
-
-            if (!currentSheet) break;
-
-            let currentRow;
-            if (sheetIndex === 0) {
-                currentRow = 14 + i;
-            } else {
-                currentRow = 8 + ((i - 15) % 20);
-
-                if (currentRow === 8) {
-                    currentSheet.getCell('D3').value = lastLeftNumber;
-                    currentSheet.getCell('E3').value = lastRightNumber;
+            if (!onFirstSheet && rowOnSheet === 0) {
+                for (const drum of drums) {
+                    currentSheet.getCell(`${drum.column}3`).value = drum.lastNumber;
                 }
             }
 
-            const leftCell = currentSheet.getCell(`D${currentRow}`);
-            const rightCell = currentSheet.getCell(`E${currentRow}`);
-            const initialsCell = currentSheet.getCell(`G${currentRow}`);
-            const remarksCell = currentSheet.getCell(`H${currentRow}`);
-            const repairsCell = currentSheet.getCell(`K${currentRow}`);
-            const supervisorCell = currentSheet.getCell(`L${currentRow}`);
-            const toolCheckCell = currentSheet.getCell(`M${currentRow}`);
-
-            let leftOp = null;
-            let rightOp = null;
-
+            const driverInitials = new Set<string>();
             const toolCheckInitials = new Set<string>();
-            const remarksCombined: string[] = [];
-            const repairsCombined: string[] = [];
-            const supervisorsCombined: string[] = [];
+            const remarks: string[] = [];
+            const workers: string[] = [];
+            const supervisors: string[] = [];
 
-            const processRemark = (drumStr: string, remarkStr: string | null) => {
-                if (!remarkStr) return;
-                let text = remarkStr;
-                const repairRegex = /(?:^|, )Repair: (.*?) \| Worker: (.*?) \| Sup: (.*?)(?=, |$)/g;
-                let match;
-                while ((match = repairRegex.exec(text)) !== null) {
-                    const repairDetail = match[1].trim();
-                    const workerName = getName(match[2].trim()) || match[2].trim();
-                    const supervisorName = getName(match[3].trim()) || match[3].trim();
+            for (const drum of drums) {
+                const launch = drum.launches[i];
+                if (!launch) continue;
 
-                    remarksCombined.push(`${drumStr}: Repair: ${repairDetail}`);
-                    repairsCombined.push(workerName);
-                    supervisorsCombined.push(supervisorName);
-                    toolCheckInitials.add(getInitials(workerName));
+                drum.lastNumber = launch.number ?? drum.lastNumber;
+                driverInitials.add(getInitials(launch.driver.name));
+                if (!seenDrivers.has(launch.driver.service_no)) {
+                    seenDrivers.add(launch.driver.service_no);
+                    toolCheckInitials.add(getInitials(launch.driver.name));
                 }
-                text = text.replace(repairRegex, '').trim();
-                text = text.replace(/^,|,$/g, '').trim();
-                if (text) {
-                    remarksCombined.push(`${drumStr}: ${text}`);
+                for (const repair of launch.repairs) {
+                    remarks.push(`${drum.label}: Repair: ${repair.text}`);
+                    workers.push(repair.worker.name);
+                    supervisors.push(repair.supervisor.name);
+                    toolCheckInitials.add(getInitials(repair.worker.name));
                 }
-            };
-
-            if (leftLaunch) {
-                if (leftLaunch.launch_number == null && leftLaunch.burn) {
-                    leftCell.value = lastLeftNumber;
-                } else {
-                    leftCell.value = leftLaunch.launch_number;
-                    if (typeof leftLaunch.launch_number === 'number') {
-                        lastLeftNumber = leftLaunch.launch_number;
-                    }
+                if (launch.remarks.length > 0) {
+                    remarks.push(`${drum.label}: ${launch.remarks.join(' | ')}`);
                 }
-                leftOp = leftLaunch.operator_sn ? getName(leftLaunch.operator_sn) : null;
-                if (leftLaunch.operator_sn && !seenOperators.has(leftLaunch.operator_sn)) {
-                    seenOperators.add(leftLaunch.operator_sn);
-                    if (leftOp) toolCheckInitials.add(getInitials(leftOp));
-                }
-                processRemark('D1', leftLaunch.remark);
-            } else {
-                leftCell.value = rightLaunch ? lastLeftNumber : null;
             }
 
-            if (rightLaunch) {
-                if (rightLaunch.launch_number == null && rightLaunch.burn) {
-                    rightCell.value = lastRightNumber;
-                } else {
-                    rightCell.value = rightLaunch.launch_number;
-                    if (typeof rightLaunch.launch_number === 'number') {
-                        lastRightNumber = rightLaunch.launch_number;
-                    }
-                }
-                rightOp = rightLaunch.operator_sn ? getName(rightLaunch.operator_sn) : null;
-                if (rightLaunch.operator_sn && !seenOperators.has(rightLaunch.operator_sn)) {
-                    seenOperators.add(rightLaunch.operator_sn);
-                    if (rightOp) toolCheckInitials.add(getInitials(rightOp));
-                }
-                processRemark('D2', rightLaunch.remark);
-            } else {
-                rightCell.value = leftLaunch ? lastRightNumber : null;
+            // A burn, or a drum with no launch in this row, repeats the drum's last number.
+            const rowHasLaunch = drums.some(drum => i < drum.launches.length);
+            for (const drum of drums) {
+                currentSheet.getCell(`${drum.column}${row}`).value = rowHasLaunch ? drum.lastNumber : null;
             }
-
-            const initials = new Set<string>();
-            if (leftOp) initials.add(getInitials(leftOp));
-            if (rightOp) initials.add(getInitials(rightOp));
-            initialsCell.value = Array.from(initials).join(' / ') || null;
-
-            remarksCell.value = remarksCombined.join(' | ') || null;
-            repairsCell.value = repairsCombined.join(' | ') || null;
-            supervisorCell.value = supervisorsCombined.join(' / ') || null;
-            toolCheckCell.value = Array.from(toolCheckInitials).join(' / ') || null;
+            currentSheet.getCell(`G${row}`).value = [...driverInitials].join(' / ') || null;
+            currentSheet.getCell(`H${row}`).value = remarks.join(' | ') || null;
+            currentSheet.getCell(`K${row}`).value = workers.join(' | ') || null;
+            currentSheet.getCell(`L${row}`).value = supervisors.join(' / ') || null;
+            currentSheet.getCell(`M${row}`).value = [...toolCheckInitials].join(' / ') || null;
         }
 
-        const finalLeft = typeof lastLeftNumber === 'number' ? lastLeftNumber : parseInt(String(lastLeftNumber)) || 0;
-        const finalRight = typeof lastRightNumber === 'number' ? lastRightNumber : parseInt(String(lastRightNumber)) || 0;
-        workbook.worksheets[0].getCell('L8').value = finalLeft + finalRight;
+        sheet.getCell(CELLS.TOTAL_LAUNCHES).value = drums[0].lastNumber + drums[1].lastNumber;
 
-        const signOns = dayLogs.filter(log => log.type === 'sign_on');
-        for (let i = 0; i < Math.min(signOns.length, 5); i++) {
-            const log = signOns[i];
-            const operatorName = getName(log.operator_sn);
-            const traineeName = getName(log.trainee);
-
-            let cellValue = operatorName;
-            if (traineeName) {
-                cellValue = `${operatorName} VS ${traineeName}`;
-            }
-
-            sheet.getCell(`F${CELLS.OPERATOR_START_ROW + i}`).value = cellValue;
-            if (log.timestamp) {
-                sheet.getCell(`I${CELLS.OPERATOR_START_ROW + i}`).value = formatUKTime(log.timestamp);
-            }
-            sheet.getCell(`K${CELLS.OPERATOR_START_ROW + i}`).value = operatorName;
-        }
+        log.sign_ons.slice(0, MAX_SIGN_ONS).forEach(({operator, trainee, signed_on_at}, i) => {
+            const row = CELLS.OPERATOR_START_ROW + i;
+            sheet.getCell(`F${row}`).value = trainee ? `${operator.name} VS ${trainee.name}` : operator.name;
+            sheet.getCell(`I${row}`).value = ukTime.format(new Date(signed_on_at));
+            sheet.getCell(`K${row}`).value = operator.name;
+        });
 
         const buffer = await workbook.xlsx.writeBuffer();
-        saveAs(new Blob([buffer]), `winch_log_${todayStr}.xlsx`);
+        saveAs(new Blob([buffer]), `winch_log_${day}.xlsx`);
     } catch (error) {
         console.error('Failed to generate winch log spreadsheet:', error);
         throw new Error('Log export failed. Please check your connection and try again.');

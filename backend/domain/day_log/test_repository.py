@@ -40,6 +40,21 @@ async def test_list_for_day_success(db_session):
 
 
 @pytest.mark.asyncio
+async def test_list_for_day_is_in_order_of_time_then_id(db_session):
+    early, late = datetime(2026, 6, 6, 9, 0, 0), datetime(2026, 6, 6, 10, 0, 0)
+    db_session.add_all([
+        make_day_log(id=1, winch_id=1, timestamp=late),
+        make_day_log(id=3, winch_id=1, timestamp=early),
+        make_day_log(id=2, winch_id=1, timestamp=early),
+    ])
+    await db_session.commit()
+
+    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
+
+    assert [log.id for log in result] == [2, 3, 1]
+
+
+@pytest.mark.asyncio
 async def test_list_for_day_filters_out_other_dates(db_session):
     today_log_1 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 15, 0))
     today_log_2 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 12, 30, 0))

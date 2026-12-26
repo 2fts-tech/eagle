@@ -60,7 +60,6 @@ const launchResponse = (launchId: number, drum: 'left' | 'right'): LaunchRespons
     operator_sn: 'OP-1234',
     squadron_id: '621 VGS',
     winch_id: 1,
-    remarks: null,
 });
 
 describe('useLaunchOps', () => {
@@ -106,7 +105,6 @@ describe('useLaunchOps', () => {
             operator_sn: 'OP-1234',
             squadron_id: '621 VGS',
             winch_id: 1,
-            remarks: null,
         };
         vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
 
@@ -138,7 +136,6 @@ describe('useLaunchOps', () => {
             operator_sn: 'OP-1234',
             squadron_id: '621 VGS',
             winch_id: 1,
-            remarks: null,
         };
         vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
 
@@ -169,7 +166,6 @@ describe('useLaunchOps', () => {
             operator_sn: 'OP-1234',
             squadron_id: '621 VGS',
             winch_id: 1,
-            remarks: null,
         };
         const rightResponse: LaunchResponse = {
             launch_id: 51,
@@ -179,7 +175,6 @@ describe('useLaunchOps', () => {
             operator_sn: 'OP-1234',
             squadron_id: '621 VGS',
             winch_id: 1,
-            remarks: null,
         };
         vi.mocked(postLaunchToDb).mockResolvedValueOnce(leftResponse).mockResolvedValueOnce(rightResponse);
         vi.mocked(removeLaunchFromDb).mockResolvedValue(undefined);
@@ -218,7 +213,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
             {
                 launch_id: 2,
@@ -228,7 +222,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
         ];
 
@@ -253,7 +246,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
         ];
 
@@ -271,7 +263,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
         ];
 
@@ -293,7 +284,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
             {
                 launch_id: 2,
@@ -303,7 +293,6 @@ describe('useLaunchOps', () => {
                 operator_sn: 'OP1',
                 squadron_id: '621 VGS',
                 winch_id: 1,
-                remarks: null,
             },
         ];
 
@@ -312,33 +301,6 @@ describe('useLaunchOps', () => {
         });
 
         expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
-    });
-
-    it('adds remark to state for specific launch', () => {
-        renderWithProviders(1);
-
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 99,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
-        });
-
-        act(() => {
-            getOpsContext().addRemarkToState('left', 99, 'Glider aborted on ground');
-        });
-
-        expect(getOpsContext().leftHistory[0].remark).toBe('Glider aborted on ground');
     });
 
     it('sends one request per drum while a launch on that drum is pending', async () => {

@@ -1,10 +1,12 @@
 """What each winch endpoint returns and refuses. No database needed."""
-from datetime import date
+from datetime import date, datetime
+from unittest.mock import call
 
 import pytest
 
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
+from domain.launch.entities import Launch
 from domain.operator.entities import Operator
 from domain.winch.entities import Winch
 from domain.winch.schema import BroughtForwardInfoResponse
@@ -37,17 +39,28 @@ async def assert_refused(call, error: type[Exception], message: str) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", [
-    lambda winches, winch_id: winches.get(CALLER, winch_id),
+    lambda winches, winch_id: winches.export(CALLER, winch_id, DAY),
     lambda winches, winch_id: winches.brought_forward(CALLER, winch_id, DAY),
-], ids=["get", "brought_forward"])
+], ids=["export", "brought_forward"])
 async def test_a_winch_the_caller_may_not_use_is_refused(read, winches):
     await assert_refused(read(winches, 99), NotFound, "Winch not found")
     await assert_refused(read(winches, WINCH_B.id), Forbidden, "Operator is not authorized for this winch")
 
 
 @pytest.mark.asyncio
-async def test_get_returns_the_winch(winches):
-    assert await winches.get(CALLER, 1) == WINCH_1
+async def test_export_names_people_from_the_winchs_squadron_on_the_day_asked_for(repos, winches):
+    repos.operators.list_for_squadron.side_effect = {SQN_A: [OP_A]}.get
+    repos.launches.list_for_day.side_effect = lambda winch_id, day: {(1, DAY): [
+        Launch(launch_id=launch_id, launch_number=launch_id, squadron_id=SQN_A, winch_id=1, drum="right",
+               timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn=driver)
+        for launch_id, driver in ((1, "OP-A"), (2, "GONE"))
+    ]}[winch_id, day]
+
+    export = await winches.export(CALLER, 1, DAY)
+
+    assert [launch.driver.name for launch in export.launches.right] == ["Jane Smith", "GONE"]
+    repos.day_logs.list_for_day.assert_awaited_once_with(1, DAY)
+    assert repos.launches.last_number_before.await_args_list == [call(1, "left", DAY), call(1, "right", DAY)]
 
 
 @pytest.mark.asyncio

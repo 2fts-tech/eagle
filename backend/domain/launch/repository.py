@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, time
 
 from sqlalchemy import delete, select, update
@@ -6,7 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.base import on_day
 from domain.launch import model
-from domain.launch.entities import Drum, Launch, NewLaunch
+from domain.launch.entities import Drum, Launch, NewLaunch, Repair
+
+
+def _to_launch(row: model.Launch) -> Launch:
+    launch = row.to_entity(Launch)
+    return replace(launch, repairs=[Repair(**repair) for repair in launch.repairs])
 
 
 class LaunchRepository:
@@ -15,7 +20,7 @@ class LaunchRepository:
 
     async def get(self, launch_id: int) -> Launch | None:
         row = await self._session.get(model.Launch, launch_id)
-        return row and row.to_entity(Launch)
+        return row and _to_launch(row)
 
     async def list_for_day(self, winch_id: int, day: date) -> list[Launch]:
         rows = await self._session.scalars(
@@ -23,7 +28,7 @@ class LaunchRepository:
             .where(model.Launch.winch_id == winch_id, on_day(model.Launch.timestamp, day))
             .order_by(model.Launch.launch_id)
         )
-        return [row.to_entity(Launch) for row in rows]
+        return [_to_launch(row) for row in rows]
 
     async def last_number(self, winch_id: int, drum: Drum) -> int | None:
         """The number on the drum's newest launch, which a correction can make lower than an older one.
@@ -61,11 +66,18 @@ class LaunchRepository:
         row = model.Launch(**asdict(launch))
         self._session.add(row)
         await self._session.flush()
-        return Launch(launch_id=row.launch_id, **asdict(launch))
+        return Launch(launch_id=row.launch_id, **vars(launch))
 
-    async def set_remarks(self, launch_id: int, remarks: str) -> None:
+    async def set_remarks(self, launch_id: int, remarks: list[str]) -> None:
         await self._session.execute(
             update(model.Launch).where(model.Launch.launch_id == launch_id).values(remarks=remarks)
+        )
+
+    async def set_repairs(self, launch_id: int, repairs: list[Repair]) -> None:
+        await self._session.execute(
+            update(model.Launch)
+            .where(model.Launch.launch_id == launch_id)
+            .values(repairs=[asdict(repair) for repair in repairs])
         )
 
     async def delete(self, launch_id: int) -> None:

@@ -29,7 +29,6 @@ describe('launchClient', () => {
             drum: 'left',
             timestamp: '2026-09-16T10:00:00Z',
             operator_sn: 'OP-1234',
-            remarks: null,
         };
 
         vi.mocked(apiFetch).mockResolvedValue(mockResponse);
@@ -61,7 +60,6 @@ describe('launchClient', () => {
                 drum: 'left',
                 timestamp: '2026-09-16T00:00:00Z',
                 operator_sn: 'OP-1234',
-                remarks: 'corrected brought forward',
             },
         ];
 

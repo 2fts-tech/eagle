@@ -70,7 +70,7 @@ async def test_reset_is_idempotent_with_hardcoded_test_state(db_session, monkeyp
         (102, "right"): 3142,
     }
     assert {(row.squadron_id, row.operator_sn) for row in (*logs, *launches)} == {("testvgs", "ADMIN-1")}
-    assert {launch.remarks for launch in launches} == {"development reset brought forward"}
+    assert [launch.remarks for launch in launches] == [["development reset brought forward"]] * 4
     assert await db_session.scalar(select(func.count()).select_from(Day_Log)) == 2
     assert await db_session.scalar(select(func.count()).select_from(Launch)) == 4
 

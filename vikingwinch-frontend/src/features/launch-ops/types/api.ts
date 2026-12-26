@@ -16,7 +16,6 @@ export interface LaunchResponse {
     drum: DrumPosition;
     timestamp: string | null;
     operator_sn: string;
-    remarks: string | null;
 }
 
 export interface LaunchCorrectionPayload {

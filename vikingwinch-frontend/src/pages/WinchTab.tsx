@@ -20,7 +20,6 @@ import {DailyInspectionPanel} from '../features/winch-ops/components/DailyInspec
 import {getDayLog} from '../features/day-ops/api/dayOpsClient.ts';
 import {toDayLogRecord} from '../features/day-ops/api/dayOpsMapper.ts';
 import {getLaunches, postLaunchCorrections} from '../features/launch-ops/api/launchClient.ts';
-import {postRemarkToDb} from '../features/remarks-repairs/api/remarksClient.ts';
 import {getOperatorsForSquadron} from '../core/http/operatorsClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import type {SessionStatus} from '../app/types/session.ts';
@@ -35,12 +34,19 @@ interface WinchTabProps {
 }
 
 interface WinchTabContentProps {
+    winchId: number;
     onSessionStatusResolved: (status: 'open' | 'closed') => void;
 }
 
-const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
-    const {squadronId, winchId, operatorSn, status} = useSessionIdentity();
-    const {hydrateHistory, derived, addRemarkToState, leftHistory, rightHistory} = useLaunchOps();
+/** Today's date here, as YYYY-MM-DD. */
+const localDay = (): string => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60 * 1000).toISOString().split('T')[0];
+};
+
+const WinchTabContent = ({winchId, onSessionStatusResolved}: WinchTabContentProps) => {
+    const {squadronId, operatorSn} = useSessionIdentity();
+    const {hydrateHistory, derived} = useLaunchOps();
     const {traineeSn, activeLauncherSn, setActiveLauncher, setTrainee} = useTraineeOps();
     const {recordDI, recordSignOn, recordCableCheck} = useDayOps();
     const [view, setView] = useState<TabView>('loading');
@@ -75,22 +81,14 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
     }, [squadronId]);
 
     useEffect(() => {
-        if (!winchId) {
-            return;
-        }
-
         let isMounted = true;
-        const currentWinchId = winchId;
         const fetchDayLog = async () => {
             try {
-                const todayDate = new Date();
-                const offset = todayDate.getTimezoneOffset();
-                const localDate = new Date(todayDate.getTime() - (offset * 60 * 1000));
-                const todayStr = localDate.toISOString().split('T')[0];
+                const today = localDay();
 
                 const [rawLogs, rawLaunches] = await Promise.all([
-                    getDayLog(currentWinchId, todayStr),
-                    getLaunches(currentWinchId, todayStr),
+                    getDayLog(winchId, today),
+                    getLaunches(winchId, today),
                 ]);
 
                 if (!isMounted) return;
@@ -147,28 +145,6 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
         };
     }, [winchId, operatorSn, hydrateHistory, setTrainee, onSessionStatusResolved]);
 
-    const addRemark = async (remark: string | null, drum: 'left' | 'right') => {
-        if (!winchId) return;
-        const record = drum === 'left' ? derived.leftLastRecord : derived.rightLastRecord;
-        if (!record) throw new Error('No launch record found to remark');
-        const newRemarkStr = record.remark ? `${record.remark} | ${remark}` : remark;
-        await postRemarkToDb({launch_id: record.id, winch_id: winchId, remark: newRemarkStr});
-        addRemarkToState(drum, record.id, newRemarkStr);
-    };
-
-    const handleExportLog = async () => {
-        await exportLog({
-            squadron: squadronId ?? '',
-            winchId,
-            operatorSn: operatorSn ?? '',
-            traineeSn,
-            leftHistory,
-            rightHistory,
-            dayFinished: status.status === 'closed' || finishHours !== null,
-            activeLauncherSn: activeLauncherSn || (operatorSn ?? ''),
-        });
-    };
-
     const operatorName = operators.find(o => o.service_no === operatorSn)?.name ?? 'Instructor';
     const traineeName = traineeSn
         ? operators.find(o => o.service_no === traineeSn)?.name
@@ -187,9 +163,6 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
                             setDiHours(hours);
                         }}
                         onSubmitCorrections={async (corrections) => {
-                            if (!winchId) {
-                                throw new Error('Cannot submit corrections without an active winchId');
-                            }
                             await postLaunchCorrections({
                                 winch_id: winchId,
                                 squadron_id: squadronId,
@@ -219,7 +192,7 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
                                 setCableCheckCompleted(true);
                             }}
                         >
-                            <RemarksRepairsPanel addRemark={addRemark} squadronId={squadronId} isLoading={false} derived={derived} />
+                            <RemarksRepairsPanel winchId={winchId} squadronId={squadronId} derived={derived} />
                             <FinishDayPanel
                                 isLoading={false}
                                 diHours={diHours}
@@ -268,7 +241,7 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
                         leftLaunches={derived.leftLaunches}
                         rightLaunches={derived.rightLaunches}
                         finishHours={finishHours}
-                        onExportLog={handleExportLog}
+                        onExportLog={() => exportLog(winchId, localDay())}
                     />
                 );
             default:
@@ -283,11 +256,11 @@ const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
     );
 };
 
-const WinchTabInner = ({onSessionStatusResolved}: WinchTabContentProps) => {
+const WinchTabInner = (props: WinchTabContentProps) => {
     const { traineeSn, activeLauncherSn } = useTraineeOps();
     return (
         <LaunchOpsProvider traineeSn={traineeSn} activeLauncherSn={activeLauncherSn}>
-            <WinchTabContent onSessionStatusResolved={onSessionStatusResolved}/>
+            <WinchTabContent {...props}/>
         </LaunchOpsProvider>
     );
 };
@@ -311,7 +284,7 @@ export const WinchTab = ({squadronId, operatorSn, winchId}: WinchTabProps) => {
         >
             <DayOpsProvider onDayFinished={handleDayFinished}>
                 <TraineeOpsProvider>
-                    <WinchTabInner onSessionStatusResolved={handleSessionStatusResolved}/>
+                    <WinchTabInner winchId={winchId} onSessionStatusResolved={handleSessionStatusResolved}/>
                 </TraineeOpsProvider>
             </DayOpsProvider>
         </SessionIdentityProvider>

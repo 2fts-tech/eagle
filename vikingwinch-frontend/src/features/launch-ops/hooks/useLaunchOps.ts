@@ -11,7 +11,6 @@ export interface LaunchOpsContextType {
     executeLaunch: (drum: DrumPosition, burn?: boolean, traineeSnOverride?: string | null) => Promise<void>;
     undoLaunch: (drum: DrumPosition) => Promise<void>;
     hydrateHistory: (launches: LaunchResponse[]) => void;
-    addRemarkToState: (drum: DrumPosition, id: number, remark: string | null) => void;
 }
 
 export const LaunchOpsContext = createContext<LaunchOpsContextType | null>(null);

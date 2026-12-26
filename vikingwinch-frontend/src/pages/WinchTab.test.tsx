@@ -116,7 +116,6 @@ describe('WinchTab', () => {
                 drum: 'left' as const,
                 timestamp: '2026-09-16T00:00:00Z',
                 operator_sn: 'OFF-1001',
-                remarks: 'corrected brought forward',
             },
         ];
         vi.mocked(postLaunchCorrections).mockResolvedValue(mockCorrectionsResponse);
@@ -234,13 +233,10 @@ describe('WinchTab', () => {
             expect(screen.getByTestId('skylog-values')).toBeInTheDocument();
         });
         fireEvent.click(screen.getByText('Download Logs'));
-        expect(exportLog).toHaveBeenCalledWith(expect.objectContaining({
-            dayFinished: true,
-            winchId: 1,
-        }));
+        expect(exportLog).toHaveBeenCalledExactlyOnceWith(1, vi.mocked(getDayLog).mock.calls[0][1]);
     });
 
-    it('detects finished day and passes dayFinished: true to exportLog', async () => {
+    it('opens a finished day on Skylog Values and exports it', async () => {
         vi.mocked(getDayLog).mockResolvedValue([
             {
                 id: 1,
@@ -287,10 +283,7 @@ describe('WinchTab', () => {
         });
 
         fireEvent.click(screen.getByText('Download Logs'));
-        expect(exportLog).toHaveBeenCalledWith(expect.objectContaining({
-            dayFinished: true,
-            winchId: 1,
-        }));
+        expect(exportLog).toHaveBeenCalledExactlyOnceWith(1, vi.mocked(getDayLog).mock.calls[0][1]);
     });
 
     it('renders TraineeAssignmentPanel in TraineeWing and handles trainee sign-on', async () => {

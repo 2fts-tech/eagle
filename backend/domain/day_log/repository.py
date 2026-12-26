@@ -29,7 +29,9 @@ class DayLogRepository:
 
     async def list_for_day(self, winch_id: int, day: date) -> list[DayLog]:
         rows = await self._session.scalars(
-            select(Day_Log).where(Day_Log.winch_id == winch_id, on_day(Day_Log.timestamp, day))
+            select(Day_Log)
+            .where(Day_Log.winch_id == winch_id, on_day(Day_Log.timestamp, day))
+            .order_by(Day_Log.timestamp, Day_Log.id)
         )
         return [row.to_entity(DayLog) for row in rows]
 
