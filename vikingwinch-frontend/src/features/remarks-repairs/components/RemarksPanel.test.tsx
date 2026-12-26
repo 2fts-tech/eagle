@@ -7,7 +7,7 @@ import type {DrumLaunchStatus} from '../types';
 
 vi.mock('../api/remarksClient', () => ({postRemark: vi.fn()}));
 
-const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: 1}, rightLastRecord: {id: 2}};
+const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: '1'}, rightLastRecord: {id: '2'}};
 
 const renderPanel = (derived = BOTH_DRUMS) => render(<RemarksPanel winchId={7} derived={derived}/>);
 const field = () => screen.getByPlaceholderText('Enter launch remarks...');
@@ -28,7 +28,7 @@ describe('RemarksPanel', () => {
 
         await submit();
 
-        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, 1, 'Late release');
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, '1', 'Late release');
         expect(field()).toHaveValue('');
     });
 
@@ -39,7 +39,7 @@ describe('RemarksPanel', () => {
 
         await submit();
 
-        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, 2, 'Late release');
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, '2', 'Late release');
     });
 
     it('ignores a second tap while the first remark is being sent', async () => {
@@ -76,7 +76,7 @@ describe('RemarksPanel', () => {
     });
 
     it('cannot be sent with no launch on the drum or no text', () => {
-        renderPanel({leftLastRecord: null, rightLastRecord: {id: 2}});
+        renderPanel({leftLastRecord: null, rightLastRecord: {id: '2'}});
         type('Late release');
         expect(screen.getByText('No launches yet')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();

@@ -1,9 +1,8 @@
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {Box, Button, FormControl, MenuItem, Paper, Select, Typography} from '@mui/material';
-import {getOperatorsForSquadron} from '../../../core/http/operatorsClient.ts';
-import type {OperatorRead} from '../../../core/types';
+import type {Person, SignedOn} from '../../../core/types';
 import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
-import {postDayLogToDb} from '../api/dayOpsClient.ts';
+import {useDayOps} from '../hooks/useDayOps.ts';
 import {
     actionLabelWrapSx,
     darkMenuStyles,
@@ -16,68 +15,23 @@ import {
 import type {SxProps, Theme} from '@mui/material/styles';
 
 interface SignOnPanelProps {
-    onComplete: () => void;
-    lastOperatorSn: string | null;
-    lastTraineeSn: string | null;
-    onSetTrainee?: (traineeSn: string | null) => void;
+    /** Whoever signed on last, even if it was someone else. */
+    signedOn: SignedOn | null;
+    crew: Person[];
 }
 
-export const SignOnPanel: React.FC<SignOnPanelProps> = ({
-                                                            onComplete,
-                                                            lastOperatorSn,
-                                                            lastTraineeSn,
-                                                            onSetTrainee,
-                                                        }) => {
-    const {squadronId, winchId, operatorSn} = useSessionIdentity();
+export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn, crew}) => {
+    const {winchId, operatorSn} = useSessionIdentity();
+    const {recordSignOn} = useDayOps();
     const [isLoading, setIsLoading] = useState(false);
-    const [operators, setOperators] = useState<OperatorRead[]>([]);
     const [selectedTraineeSn, setSelectedTraineeSn] = useState<string>('');
     const [error, setError] = useState<string | null>(null);
-    const [isFetching, setIsFetching] = useState(Boolean(squadronId));
-    const [prevSquadronId, setPrevSquadronId] = useState(squadronId);
-
-    if (squadronId !== prevSquadronId) {
-        setPrevSquadronId(squadronId);
-        if (squadronId) {
-            setIsFetching(true);
-        }
-    }
-
-    useEffect(() => {
-        if (!squadronId) return;
-        const controller = new AbortController();
-        getOperatorsForSquadron(squadronId, controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) {
-                    setOperators(data);
-                }
-            })
-            .catch(console.error)
-            .finally(() => {
-                if (!controller.signal.aborted) {
-                    setIsFetching(false);
-                }
-            });
-        return () => controller.abort();
-    }, [squadronId]);
 
     const handleSignOn = async () => {
-        if (!winchId) return;
         setIsLoading(true);
         setError(null);
         try {
-            await postDayLogToDb({
-                squadron_id: squadronId,
-                winch_id: winchId,
-                operator_sn: operatorSn,
-                trainee: selectedTraineeSn || null,
-                type: 'sign_on',
-                hours: null,
-            }, winchId);
-            if (onSetTrainee) {
-                onSetTrainee(selectedTraineeSn || null);
-            }
-            onComplete();
+            await recordSignOn(selectedTraineeSn || null);
         } catch (e) {
             console.error('Sign on failed', e);
             setError('Failed to record sign-on.');
@@ -86,15 +40,9 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({
         }
     };
 
-    let currentOperatorText = 'None';
-    if (lastOperatorSn) {
-        const lastOperatorObj = operators.find(o => o.service_no === lastOperatorSn);
-        currentOperatorText = lastOperatorObj ? lastOperatorObj.name : lastOperatorSn;
-        if (lastTraineeSn) {
-            const lastTraineeObj = operators.find(o => o.service_no === lastTraineeSn);
-            currentOperatorText += ` & ${lastTraineeObj ? lastTraineeObj.name : lastTraineeSn}`;
-        }
-    }
+    const currentOperatorText = signedOn
+        ? [signedOn.operator, signedOn.trainee].flatMap(person => person ? [person.name] : []).join(' & ')
+        : 'None';
 
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 2}] as SxProps<Theme>}>
@@ -133,12 +81,12 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({
                         value={selectedTraineeSn}
                         onChange={(e) => setSelectedTraineeSn(e.target.value)}
                         displayEmpty
-                        disabled={isLoading || isFetching}
+                        disabled={isLoading}
                         sx={darkSelectStyles}
                         MenuProps={darkMenuStyles}
                     >
                         <MenuItem value="">— None —</MenuItem>
-                        {operators
+                        {crew
                             .filter(op => op.service_no !== operatorSn)
                             .map(op => (
                                 <MenuItem key={op.service_no} value={op.service_no}>

@@ -6,9 +6,9 @@ import pytest
 from domain.day_log.entities import DayLog, DayProgress
 
 
-def day_log(log_id: int, log_type: str, hour: int = 9) -> DayLog:
+def day_log(log_id: int, log_type: str, hour: int = 9, operator_sn: str = "OP-A") -> DayLog:
     return DayLog(id=log_id, squadron_id="A VGS", winch_id=1, type=log_type,
-                  timestamp=datetime(2026, 6, 6, hour, 0, 0), operator_sn="OP-A", trainee=None, hours=None)
+                  timestamp=datetime(2026, 6, 6, hour, 0, 0), operator_sn=operator_sn, trainee=None, hours=None)
 
 
 @pytest.mark.parametrize(("log_types", "status"), [
@@ -36,3 +36,20 @@ def test_the_latest_sign_on_counts_by_time_then_by_id():
 
     assert DayProgress([late, early]).sign_on == late
     assert DayProgress([same_time, late, early]).sign_on == same_time
+
+
+@pytest.mark.parametrize(("logs", "stage"), [
+    pytest.param([], "inspection", id="nothing-yet"),
+    pytest.param([("cable_check", "OP-A"), ("sign_on", "OP-A")], "inspection", id="signed-on-without-an-inspection"),
+    pytest.param([("di", "OP-A")], "sign_on", id="inspected-by-them-but-not-signed-on"),
+    pytest.param([("di", "OP-B"), ("sign_on", "OP-A")], "launch", id="signed-on"),
+    pytest.param([("di", "OP-A"), ("sign_on", "OP-A"), ("sign_on", "OP-B")], "sign_on", id="someone-else-took-over"),
+    pytest.param([("di", "OP-A"), ("sign_on", "OP-A"), ("sign_on", "OP-B"), ("sign_on", "OP-A")], "launch",
+                 id="took-the-winch-back"),
+    pytest.param([("di", "OP-A"), ("sign_on", "OP-B"), ("finish_day", "OP-B")], "finished", id="finished-by-anyone"),
+    pytest.param([("finish_day", "OP-A")], "finished", id="finished-without-an-inspection"),
+])
+def test_the_stage_depends_on_who_is_asking(logs, stage):
+    progress = DayProgress(day_log(i, log_type, operator_sn=sn) for i, (log_type, sn) in enumerate(logs))
+
+    assert progress.stage_for("OP-A") == stage

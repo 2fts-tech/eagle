@@ -1,37 +1,17 @@
 import React, { useMemo } from 'react';
-import type { SessionStatus } from '../types/session';
-import { SessionIdentityContext } from '../hooks/useSessionIdentity';
+import { SessionIdentityContext, type SessionIdentityContextType } from '../hooks/useSessionIdentity';
 
-export interface SessionIdentityProviderProps {
-    squadronId: string;
-    operatorSn: string;
-    status?: SessionStatus;
-    winchId?: number | null;
+export interface SessionIdentityProviderProps extends SessionIdentityContextType {
     children: React.ReactNode;
 }
 
 export const SessionIdentityProvider: React.FC<SessionIdentityProviderProps> = ({
     squadronId,
     operatorSn,
-    status,
     winchId,
     children,
 }) => {
-    const sessionStatus: SessionStatus = useMemo(
-        () => status ?? (winchId !== undefined && winchId !== null
-            ? { status: 'open', winchId }
-            : { status: 'unselected' }),
-        [status, winchId]
-    );
-
-    const derivedWinchId = 'winchId' in sessionStatus ? sessionStatus.winchId : null;
-
-    const value = useMemo(() => ({
-        squadronId,
-        operatorSn,
-        status: sessionStatus,
-        winchId: derivedWinchId,
-    }), [squadronId, operatorSn, sessionStatus, derivedWinchId]);
+    const value = useMemo(() => ({ squadronId, operatorSn, winchId }), [squadronId, operatorSn, winchId]);
 
     return (
         <SessionIdentityContext.Provider value={value}>

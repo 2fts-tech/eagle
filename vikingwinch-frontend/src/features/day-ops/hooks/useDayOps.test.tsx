@@ -1,149 +1,126 @@
-import React, {useEffect} from 'react';
-import {act, render, screen} from '@testing-library/react';
+import {act, renderHook} from '@testing-library/react';
+import type {ReactNode} from 'react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {useDayOps} from './useDayOps';
 import {DayOpsProvider} from '../providers/DayOpsProvider';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
-import {postDayLogToDb} from '../api/dayOpsClient';
+import {getToday, postDayLogToDb} from '../api/dayOpsClient';
+import type {Today} from '../../../core/types';
+import type {DayLogResponse} from '../types';
+import {deferred} from '../../../test/deferred';
+import {makeToday} from '../../../test/today';
 
-vi.mock('../api/dayOpsClient', () => ({
-    postDayLogToDb: vi.fn(),
-}));
+vi.mock('../api/dayOpsClient', () => ({getToday: vi.fn(), postDayLogToDb: vi.fn()}));
 
-let dayOpsContext: ReturnType<typeof useDayOps> | null = null;
+const MORNING = makeToday({stage: 'inspection'});
+const NOON = makeToday();
 
-const ConsumerComponent: React.FC = () => {
-    const context = useDayOps();
-    useEffect(() => {
-        dayOpsContext = context;
-    });
-    return (
-        <div>
-            <span data-testid="day-finished">{context.dayFinished ? 'yes' : 'no'}</span>
-            <span data-testid="signed-on">{context.signedOn ? 'yes' : 'no'}</span>
-            <span data-testid="di-completed">{context.diCompleted ? 'yes' : 'no'}</span>
-        </div>
-    );
-};
+const wrapper = ({children}: { children: ReactNode }) => (
+    <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP1" winchId={1}>
+        <DayOpsProvider>{children}</DayOpsProvider>
+    </SessionIdentityProvider>
+);
 
-const getDayContext = (): ReturnType<typeof useDayOps> => {
-    if (!dayOpsContext) throw new Error('dayOpsContext not initialized');
-    return dayOpsContext;
-};
-
-const renderWithProviders = (
-    winchId: number | null = 1,
-    operatorSn: string = 'OP-1234',
-    onDayFinished?: () => void
-) => {
-    dayOpsContext = null;
-    return render(
-        <SessionIdentityProvider squadronId="621 VGS" operatorSn={operatorSn} winchId={winchId}>
-            <DayOpsProvider onDayFinished={onDayFinished}>
-                <ConsumerComponent/>
-            </DayOpsProvider>
-        </SessionIdentityProvider>
-    );
+const renderDay = async () => {
+    const {result} = renderHook(() => useDayOps(), {wrapper});
+    await act(async () => {});
+    return result;
 };
 
 describe('useDayOps', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        dayOpsContext = null;
+        vi.resetAllMocks();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.mocked(getToday).mockResolvedValue(MORNING);
+        vi.mocked(postDayLogToDb).mockResolvedValue({} as DayLogResponse);
     });
 
     it('throws error when used outside DayOpsProvider', () => {
-        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {
-        });
-        expect(() => render(<ConsumerComponent/>)).toThrow('useDayOps must be used within DayOpsProvider');
-        consoleSpy.mockRestore();
+        expect(() => renderHook(() => useDayOps())).toThrow('useDayOps must be used within DayOpsProvider');
     });
 
-    it('initializes with default values', () => {
-        renderWithProviders();
-        expect(screen.getByTestId('day-finished')).toHaveTextContent('no');
-        expect(screen.getByTestId('signed-on')).toHaveTextContent('no');
-        expect(screen.getByTestId('di-completed')).toHaveTextContent('no');
+    it('has nothing to show until the day has loaded', async () => {
+        const reply = deferred<Today>();
+        vi.mocked(getToday).mockReturnValue(reply.promise);
+        const day = await renderDay();
+        expect(day.current).toMatchObject({today: null, loadError: null});
+
+        await act(async () => reply.resolve(MORNING));
+
+        expect(day.current.today).toBe(MORNING);
+        expect(getToday).toHaveBeenCalledExactlyOnceWith(1);
     });
 
-    it('handles finishDay successfully and invokes onDayFinished callback', async () => {
-        const onDayFinished = vi.fn();
-        vi.mocked(postDayLogToDb).mockResolvedValue({
-            id: 1,
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            operator_sn: 'OP-1234',
-            trainee: null,
-            type: 'finish_day',
-            hours: null,
-            timestamp: '2026-09-16T10:00:00Z',
-        });
+    it.each([
+        [new Error('Winch not found'), 'Winch not found'],
+        ['not an error', 'The winch could not be loaded.'],
+    ])('says why a load failed until another one starts', async (error, message) => {
+        const retry = deferred<Today>();
+        vi.mocked(getToday).mockRejectedValueOnce(error).mockReturnValueOnce(retry.promise);
+        const day = await renderDay();
+        expect(day.current).toMatchObject({today: null, loadError: message});
 
-        renderWithProviders(1, 'OP-1234', onDayFinished);
+        act(() => { void day.current.reload(); });
+        expect(day.current.loadError).toBeNull();
+
+        await act(async () => retry.resolve(MORNING));
+        expect(day.current.today).toBe(MORNING);
+    });
+
+    it('keeps the day it has when a reload fails', async () => {
+        const day = await renderDay();
+        vi.mocked(getToday).mockRejectedValue(new Error('offline'));
+
+        await act(() => day.current.reload());
+
+        expect(day.current).toMatchObject({today: MORNING, loadError: 'offline'});
+    });
+
+    it.each(['succeeds', 'fails'])('ignores an older load that %s after a newer one', async (outcome) => {
+        const older = deferred<Today>();
+        vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(NOON);
+        const day = await renderDay();
+        await act(() => day.current.reload());
+        expect(day.current.today).toBe(NOON);
 
         await act(async () => {
-            await getDayContext().finishDay();
+            if (outcome === 'succeeds') older.resolve(MORNING);
+            else older.reject(new Error('timed out'));
         });
 
-        expect(postDayLogToDb).toHaveBeenCalled();
-        expect(onDayFinished).toHaveBeenCalledTimes(1);
-        expect(screen.getByTestId('day-finished')).toHaveTextContent('yes');
+        expect(day.current).toMatchObject({today: NOON, loadError: null});
     });
 
-    it('handles recordSignOn successfully', async () => {
-        vi.mocked(postDayLogToDb).mockResolvedValue({
-            id: 2,
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            operator_sn: 'OP-1234',
-            trainee: 'TR-1',
-            type: 'sign_on',
-            hours: null,
-            timestamp: '2026-09-16T10:00:00Z',
+    it.each([
+        ['finishDay', (day: ReturnType<typeof useDayOps>) => day.finishDay(120.5), {type: 'finish_day', hours: 120.5}],
+        ['recordSignOn', (day: ReturnType<typeof useDayOps>) => day.recordSignOn('OP2'), {type: 'sign_on', trainee: 'OP2'}],
+        ['recordCableCheck', (day: ReturnType<typeof useDayOps>) => day.recordCableCheck(), {type: 'cable_check'}],
+    ])('%s saves, then loads the day again', async (_name, save, log) => {
+        const day = await renderDay();
+        vi.mocked(getToday).mockResolvedValue(NOON);
+
+        await act(() => save(day.current));
+
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith({
+            squadron_id: '621 VGS', winch_id: 1, operator_sn: 'OP1', trainee: null, hours: null, ...log,
         });
-
-        renderWithProviders();
-
-        await act(async () => {
-            await getDayContext().recordSignOn('TR-1');
-        });
-
-        expect(postDayLogToDb).toHaveBeenCalled();
-        expect(screen.getByTestId('signed-on')).toHaveTextContent('yes');
+        expect(day.current.today).toBe(NOON);
     });
 
-    it('handles recordDI successfully', async () => {
-        vi.mocked(postDayLogToDb).mockResolvedValue({
-            id: 3,
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            operator_sn: 'OP-1234',
-            trainee: null,
-            type: 'di',
-            hours: 120,
-            timestamp: '2026-09-16T10:00:00Z',
-        });
+    it('recordDI leaves the inspection open, because its drum corrections are sent next', async () => {
+        const day = await renderDay();
+        vi.mocked(getToday).mockResolvedValue(NOON);
 
-        renderWithProviders();
+        await act(() => day.current.recordDI(120));
 
-        await act(async () => {
-            await getDayContext().recordDI(120);
-        });
-
-        expect(postDayLogToDb).toHaveBeenCalled();
-        expect(screen.getByTestId('di-completed')).toHaveTextContent('yes');
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'di', hours: 120}));
+        expect(day.current.today).toBe(MORNING);
     });
 
-    it('throws when session identity is missing', async () => {
-        renderWithProviders(null);
-        await expect(getDayContext().finishDay()).rejects.toThrow('Incomplete session identity');
-    });
+    it('passes on why something was not saved', async () => {
+        const day = await renderDay();
+        vi.mocked(postDayLogToDb).mockRejectedValue(new Error('refused'));
 
-    it('resets day state on resetDay', async () => {
-        renderWithProviders();
-        act(() => {
-            getDayContext().resetDay();
-        });
-        expect(screen.getByTestId('day-finished')).toHaveTextContent('no');
+        await expect(day.current.finishDay(1)).rejects.toThrow('refused');
     });
 });

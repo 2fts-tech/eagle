@@ -3,6 +3,8 @@ from datetime import date
 from pydantic import BaseModel
 
 from core.schemas import ORMModel, UtcDatetime
+from domain.day_log.entities import Stage
+from domain.launch.schema import LaunchView
 from domain.operator.schema import Person
 
 
@@ -11,15 +13,38 @@ class WinchRead(ORMModel):
     registration: str
 
 
-class BroughtForwardInfoResponse(BaseModel):
-    left: int | None
-    right: int | None
-    hours: float | None
-
-
 class DrumNumbers(BaseModel):
     left: int | None
     right: int | None
+
+
+class BroughtForward(DrumNumbers):
+    hours: float | None
+
+
+class SignedOn(BaseModel):
+    operator: Person
+    trainee: Person | None
+
+
+class TodayLaunches(BaseModel):
+    left: list[LaunchView]
+    right: list[LaunchView]
+
+
+class Today(BaseModel):
+    """Everything a winch tab shows, and which screen to show it on."""
+
+    winch: WinchRead
+    day: date
+    stage: Stage
+    brought_forward: BroughtForward
+    inspection_hours: float | None
+    finish_hours: float | None
+    cable_check_signed: bool
+    signed_on: SignedOn | None
+    crew: list[Person]
+    launches: TodayLaunches
 
 
 class ExportSignOn(BaseModel):

@@ -28,8 +28,6 @@ vi.mock('../hooks/useLaunchOps.ts', () => ({
     useLaunchOps: () => ({
         derived: mockDerived,
         pendingDrums: mockPendingDrums,
-        leftHistory: [],
-        rightHistory: [],
         executeLaunch: mockExecuteLaunch,
         undoLaunch: mockUndoLaunch,
     })

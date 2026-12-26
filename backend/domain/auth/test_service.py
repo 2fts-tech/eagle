@@ -181,16 +181,7 @@ async def test_bypass_ignores_who_signed_on(repos):
     assert await authz.launch_operator(repos, caller(bypass_authorization=True), "OP-B", 1, DAY)
 
 
-# --- Squadrons and administrators ---
-
-
-def test_a_caller_may_use_only_their_own_squadron():
-    authz.require_squadron(caller(), SQN_A)
-    authz.require_squadron(caller(bypass_authorization=True), SQN_B)
-
-    for principal in (caller(squadron_id=SQN_B), caller(squadron_id="")):
-        with pytest.raises(Forbidden, match="^Squadron is not authorized$"):
-            authz.require_squadron(principal, SQN_A)
+# --- Administrators ---
 
 
 def test_only_listed_operators_are_administrators(monkeypatch):

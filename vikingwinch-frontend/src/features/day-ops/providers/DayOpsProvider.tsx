@@ -1,105 +1,65 @@
-import React, { useCallback, useMemo, useReducer } from 'react';
-import { dayReducer, initialDayOpsState } from '../state/dayReducer';
-import { postDayLogToDb } from '../api/dayOpsClient';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Today } from '../../../core/types';
+import type { DayLogPayload } from '../types';
+import { getToday, postDayLogToDb } from '../api/dayOpsClient';
 import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { DayOpsContext } from '../hooks/useDayOps';
 
-export interface DayOpsProviderProps {
-    onDayFinished?: () => void;
-    children: React.ReactNode;
-}
-
-export const DayOpsProvider: React.FC<DayOpsProviderProps> = ({ onDayFinished, children }) => {
-    const [state, dispatch] = useReducer(dayReducer, initialDayOpsState);
+export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { winchId, squadronId, operatorSn } = useSessionIdentity();
+    const [today, setToday] = useState<Today | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const latestLoad = useRef(0);
 
-    const finishDay = useCallback(async (hours: number | null = null) => {
-        if (!winchId || !squadronId || !operatorSn) {
-            throw new Error('Incomplete session identity for finishDay');
+    const reload = useCallback(async () => {
+        const load = ++latestLoad.current;
+        setLoadError(null);
+        try {
+            const loaded = await getToday(winchId);
+            if (load === latestLoad.current) setToday(loaded);
+        } catch (err) {
+            console.error('Failed to load the winch', err);
+            if (load === latestLoad.current) {
+                setLoadError(err instanceof Error ? err.message : 'The winch could not be loaded.');
+            }
         }
-        await postDayLogToDb({
+    }, [winchId]);
+
+    useEffect(() => {
+        // oxlint-disable-next-line react/set-state-in-effect
+        void reload();
+    }, [reload]);
+
+    const value = useMemo(() => {
+        const save = (log: Pick<DayLogPayload, 'type'> & Partial<DayLogPayload>) => postDayLogToDb({
             squadron_id: squadronId,
             winch_id: winchId,
             operator_sn: operatorSn,
             trainee: null,
-            type: 'finish_day',
-            hours,
-        });
-        dispatch({ type: 'FINISH_DAY' });
-        onDayFinished?.();
-    }, [winchId, squadronId, operatorSn, onDayFinished]);
-
-    const recordSignOn = useCallback(async (traineeSn: string | null) => {
-        if (!winchId || !squadronId || !operatorSn) {
-            throw new Error('Incomplete session identity for sign on');
-        }
-        await postDayLogToDb({
-            squadron_id: squadronId,
-            winch_id: winchId,
-            operator_sn: operatorSn,
-            trainee: traineeSn,
-            type: 'sign_on',
             hours: null,
+            ...log,
         });
-        dispatch({ type: 'RECORD_SIGN_ON', payload: { operatorSn, traineeSn } });
-    }, [winchId, squadronId, operatorSn]);
-
-    const recordDI = useCallback(async (hours: number | null = null) => {
-        if (!winchId || !squadronId || !operatorSn) {
-            throw new Error('Incomplete session identity for DI');
-        }
-        await postDayLogToDb({
-            squadron_id: squadronId,
-            winch_id: winchId,
-            operator_sn: operatorSn,
-            trainee: null,
-            type: 'di',
-            hours,
-        });
-        dispatch({ type: 'RECORD_DI' });
-    }, [winchId, squadronId, operatorSn]);
-
-    const recordCableCheck = useCallback(async () => {
-        if (!winchId || !squadronId || !operatorSn) {
-            throw new Error('Incomplete session identity for cable check');
-        }
-        await postDayLogToDb({
-            squadron_id: squadronId,
-            winch_id: winchId,
-            operator_sn: operatorSn,
-            trainee: null,
-            type: 'cable_check',
-            hours: null,
-        }, winchId);
-    }, [winchId, squadronId, operatorSn]);
-
-    const resetDay = useCallback(() => {
-        dispatch({ type: 'RESET_DAY' });
-    }, []);
-
-    const value = useMemo(() => ({
-        dayFinished: state.dayFinished,
-        signedOn: state.signedOn,
-        diCompleted: state.diCompleted,
-        lastOperatorSn: state.lastOperatorSn,
-        lastTraineeSn: state.lastTraineeSn,
-        finishDay,
-        recordSignOn,
-        recordDI,
-        recordCableCheck,
-        resetDay,
-    }), [
-        state.dayFinished,
-        state.signedOn,
-        state.diCompleted,
-        state.lastOperatorSn,
-        state.lastTraineeSn,
-        finishDay,
-        recordSignOn,
-        recordDI,
-        recordCableCheck,
-        resetDay,
-    ]);
+        return {
+            today,
+            loadError,
+            reload,
+            finishDay: async (hours: number) => {
+                await save({ type: 'finish_day', hours });
+                await reload();
+            },
+            recordSignOn: async (trainee: string | null) => {
+                await save({ type: 'sign_on', trainee });
+                await reload();
+            },
+            recordDI: async (hours: number) => {
+                await save({ type: 'di', hours });
+            },
+            recordCableCheck: async () => {
+                await save({ type: 'cable_check' });
+                await reload();
+            },
+        };
+    }, [today, loadError, reload, squadronId, winchId, operatorSn]);
 
     return (
         <DayOpsContext.Provider value={value}>

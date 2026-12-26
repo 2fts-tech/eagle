@@ -1,17 +1,14 @@
 import React, {useState} from 'react';
 import {Alert, Box, Button, Stack, TextField, Typography} from '@mui/material';
 import {darkTextFieldStyles, getTabButtonStyles} from '../../../themes/styles.ts';
-import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
 import {useDayOps} from '../hooks/useDayOps.ts';
 
 type FinishDayPanelProps = {
     isLoading: boolean;
     diHours: number | null;
-    onFinished: (hours: number) => void;
 };
 
-export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHours, onFinished}) => {
-    const {winchId} = useSessionIdentity();
+export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHours}) => {
     const {finishDay} = useDayOps();
     const [isOpen, setIsOpen] = useState(false);
     const [hoursStop, setHoursStop] = useState<string>('');
@@ -30,11 +27,9 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHour
         : null;
 
     const handleSubmit = async () => {
-        if (!winchId) return;
         setLocalError(null);
         try {
             await finishDay(parsedHours);
-            onFinished(parsedHours);
             setHoursStop('');
             setIsOpen(false);
         } catch (err) {

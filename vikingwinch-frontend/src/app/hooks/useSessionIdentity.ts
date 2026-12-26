@@ -1,11 +1,9 @@
 import { createContext, useContext } from 'react';
-import type { SessionStatus } from '../types/session';
 
 export interface SessionIdentityContextType {
     squadronId: string;
     operatorSn: string;
-    status: SessionStatus;
-    winchId: number | null;
+    winchId: number;
 }
 
 export const SessionIdentityContext = createContext<SessionIdentityContextType | null>(null);

@@ -2,34 +2,19 @@ import type {LaunchAction, LaunchState} from '../types/state';
 
 export type {LaunchState, LaunchAction} from '../types/state';
 
-export const initialLaunchState: LaunchState = {
-    leftHistory: [],
-    rightHistory: [],
-};
-
 export const launchReducer = (state: LaunchState, action: LaunchAction): LaunchState => {
     switch (action.type) {
         case 'RECORD_LAUNCH': {
-            const {drum, record} = action.payload;
-            if (drum === 'left') {
-                return { ...state, leftHistory: [...state.leftHistory, record] };
-            }
-            return { ...state, rightHistory: [...state.rightHistory, record] };
+            const {drum, launch} = action.payload;
+            // A reload can list a launch before the reply to the launch itself arrives.
+            if (state[drum].some(listed => listed.id === launch.id)) return state;
+            return {...state, [drum]: [...state[drum], launch]};
         }
         case 'UNDO_LAUNCH': {
-            if (action.payload.drum === 'left') {
-                return { ...state, leftHistory: state.leftHistory.slice(0, -1) };
-            }
-            return { ...state, rightHistory: state.rightHistory.slice(0, -1) };
+            const {drum} = action.payload;
+            return {...state, [drum]: state[drum].slice(0, -1)};
         }
-        case 'HYDRATE_HISTORY': {
-            return {
-                ...state,
-                leftHistory: action.payload.left,
-                rightHistory: action.payload.right,
-            };
-        }
-        default:
-            return state;
+        case 'REPLACE_LAUNCHES':
+            return action.payload;
     }
 };

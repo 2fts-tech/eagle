@@ -345,20 +345,3 @@ async def test_undoing_a_launch_the_caller_may_not_change_is_refused(repos, laun
     await assert_refused(launches.delete(CALLER, SAVED_B.launch_id), Forbidden, WINCH_REFUSED)
 
     repos.launches.delete.assert_not_awaited()
-
-
-# --- Reading ---
-
-
-@pytest.mark.asyncio
-async def test_list_for_day_returns_that_winchs_launches(repos, launches):
-    repos.launches.list_for_day.return_value = [SAVED]
-
-    assert await launches.list_for_day(CALLER, 1, DAY) == [SAVED]
-    repos.launches.list_for_day.assert_awaited_once_with(1, DAY)
-
-
-@pytest.mark.asyncio
-async def test_listing_a_winch_the_caller_may_not_use_is_refused(launches):
-    await assert_refused(launches.list_for_day(CALLER, 99, DAY), NotFound, "Winch not found")
-    await assert_refused(launches.list_for_day(CALLER, 2, DAY), Forbidden, WINCH_REFUSED)

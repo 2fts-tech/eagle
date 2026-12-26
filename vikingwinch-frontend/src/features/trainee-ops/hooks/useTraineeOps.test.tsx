@@ -1,92 +1,54 @@
-import React, { useEffect } from 'react';
-import { render, screen, act } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
-import { useTraineeOps } from './useTraineeOps';
-import { TraineeOpsProvider } from '../providers/TraineeOpsProvider';
-import { SessionIdentityProvider } from '../../../app/providers/SessionIdentityProvider';
+import {act, render, renderHook, screen} from '@testing-library/react';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {useTraineeOps} from './useTraineeOps';
+import {TraineeOpsProvider} from '../providers/TraineeOpsProvider';
+import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
 
-const ConsumerComponent: React.FC<{
-    onReady?: (ops: ReturnType<typeof useTraineeOps>) => void;
-}> = ({ onReady }) => {
-    const ops = useTraineeOps();
-    useEffect(() => {
-        if (onReady) onReady(ops);
-    });
-    return (
-        <div>
-            <span data-testid="trainee-sn">{ops.traineeSn ?? 'none'}</span>
-            <span data-testid="active-launcher">{ops.activeLauncherSn ?? 'none'}</span>
-            <button onClick={() => ops.setTrainee('TR-100')}>Set Trainee</button>
-            <button onClick={() => ops.setTrainee(null)}>Clear Trainee</button>
-            <button onClick={() => ops.setActiveLauncher('TR-100')}>Set Active Trainee</button>
-        </div>
-    );
+const Consumer = () => {
+    const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
+    return <button onClick={() => setActiveLauncher('TR-100')}>{activeLauncherSn}</button>;
 };
 
+const withTrainee = (traineeSn: string | null) => (
+    <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
+        <TraineeOpsProvider traineeSn={traineeSn}>
+            <Consumer/>
+        </TraineeOpsProvider>
+    </SessionIdentityProvider>
+);
+const driver = () => screen.getByRole('button').textContent;
+const letTraineeDrive = () => act(() => screen.getByRole('button').click());
+
 describe('useTraineeOps', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
     it('throws error when used outside TraineeOpsProvider', () => {
-        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        expect(() => {
-            render(<ConsumerComponent />);
-        }).toThrow('useTraineeOps must be used within TraineeOpsProvider');
-
-        consoleSpy.mockRestore();
+        expect(() => renderHook(() => useTraineeOps())).toThrow('useTraineeOps must be used within TraineeOpsProvider');
     });
 
-    it('defaults activeLauncherSn to operatorSn from session identity', async () => {
-        render(
-            <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
-                <TraineeOpsProvider>
-                    <ConsumerComponent />
-                </TraineeOpsProvider>
-            </SessionIdentityProvider>
-        );
+    it('starts with the operator driving, even when there is a trainee', () => {
+        render(withTrainee('TR-100'));
 
-        expect(screen.getByTestId('trainee-sn')).toHaveTextContent('none');
-        expect(screen.getByTestId('active-launcher')).toHaveTextContent('OP-1234');
+        expect(driver()).toBe('OP-1234');
     });
 
-    it('updates trainee and resets active launcher on setTrainee', () => {
-        render(
-            <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
-                <TraineeOpsProvider>
-                    <ConsumerComponent />
-                </TraineeOpsProvider>
-            </SessionIdentityProvider>
-        );
+    it('keeps the trainee driving when the day reloads with the same trainee', () => {
+        const {rerender} = render(withTrainee('TR-100'));
+        letTraineeDrive();
 
-        act(() => {
-            screen.getByText('Set Trainee').click();
-        });
+        rerender(withTrainee('TR-100'));
 
-        expect(screen.getByTestId('trainee-sn')).toHaveTextContent('TR-100');
-        expect(screen.getByTestId('active-launcher')).toHaveTextContent('OP-1234');
+        expect(driver()).toBe('TR-100');
     });
 
-    it('allows switching active launcher and clearing trainee', () => {
-        render(
-            <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
-                <TraineeOpsProvider>
-                    <ConsumerComponent />
-                </TraineeOpsProvider>
-            </SessionIdentityProvider>
-        );
+    it.each([['TR-200'], [null]])('puts the operator back in charge when the trainee changes to %s', (trainee) => {
+        const {rerender} = render(withTrainee('TR-100'));
+        letTraineeDrive();
 
-        act(() => {
-            screen.getByText('Set Trainee').click();
-        });
-        act(() => {
-            screen.getByText('Set Active Trainee').click();
-        });
+        rerender(withTrainee(trainee));
 
-        expect(screen.getByTestId('active-launcher')).toHaveTextContent('TR-100');
-
-        act(() => {
-            screen.getByText('Clear Trainee').click();
-        });
-
-        expect(screen.getByTestId('trainee-sn')).toHaveTextContent('none');
-        expect(screen.getByTestId('active-launcher')).toHaveTextContent('OP-1234');
+        expect(driver()).toBe('OP-1234');
     });
 });

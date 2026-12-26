@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {Alert, Box, Button, FormControl, Grid, MenuItem, Select, TextField, Typography} from '@mui/material';
 import {DrumToggleGroup} from './DrumToggleGroup';
 import {
@@ -8,63 +8,26 @@ import {
     responsiveActionRowSx,
 } from '../../../themes/styles.ts';
 import {postRepair} from '../api/remarksClient';
-import type {DrumPosition, OperatorRead} from '../../../core/types';
+import type {DrumPosition, Person} from '../../../core/types';
 import type {DrumLaunchStatus} from '../types';
-import {getOperatorsForSquadron} from '../../../core/http/operatorsClient.ts';
 
 type RepairsPanelProps = {
     winchId: number;
     derived: DrumLaunchStatus;
-    squadronId: string;
+    crew: Person[];
 };
 
-export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, squadronId }) => {
+export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, crew }) => {
     const [repair, setRepair] = useState<string>('');
     const [drum, setDrum] = useState<DrumPosition>('left');
 
-    const [operators, setOperators] = useState<OperatorRead[]>([]);
     const [worker, setWorker] = useState<string>('');
     const [supervisor, setSupervisor] = useState<string>('');
 
     const [localError, setLocalError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isFetchingOperators, setIsFetchingOperators] = useState(Boolean(squadronId));
-
-    const [prevSquadronId, setPrevSquadronId] = useState(squadronId);
-    if (squadronId !== prevSquadronId) {
-        setPrevSquadronId(squadronId);
-        if (squadronId) {
-            setIsFetchingOperators(true);
-            setLocalError(null);
-        }
-    }
 
     const targetRecord = drum === 'left' ? derived.leftLastRecord : derived.rightLastRecord;
-
-    useEffect(() => {
-        if (!squadronId) return;
-
-        const controller = new AbortController();
-
-        getOperatorsForSquadron(squadronId, controller.signal)
-            .then((data) => {
-                if (!controller.signal.aborted) {
-                    setOperators(data);
-                }
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) {
-                    setLocalError('Failed to load operators');
-                }
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) {
-                    setIsFetchingOperators(false);
-                }
-            });
-
-        return () => controller.abort();
-    }, [squadronId]);
 
     const handleSubmit = async () => {
         if (!targetRecord) return;
@@ -115,12 +78,11 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, sq
                             onChange={(e) => setWorker(e.target.value as string)}
                             sx={darkSelectStyles}
                             MenuProps={darkMenuStyles}
-                            disabled={isFetchingOperators}
                         >
                             <MenuItem value="" disabled>
-                                {isFetchingOperators ? 'Loading...' : 'Select worker...'}
+                                Select worker...
                             </MenuItem>
-                            {operators.map(op => (
+                            {crew.map(op => (
                                 <MenuItem
                                     key={op.service_no}
                                     value={op.service_no}
@@ -141,12 +103,11 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, sq
                             onChange={(e) => setSupervisor(e.target.value as string)}
                             sx={darkSelectStyles}
                             MenuProps={darkMenuStyles}
-                            disabled={isFetchingOperators}
                         >
                             <MenuItem value="" disabled>
-                                {isFetchingOperators ? 'Loading...' : 'Select supervisor...'}
+                                Select supervisor...
                             </MenuItem>
-                            {operators.map(op => (
+                            {crew.map(op => (
                                 <MenuItem
                                     key={op.service_no}
                                     value={op.service_no}

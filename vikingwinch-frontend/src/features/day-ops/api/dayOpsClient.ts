@@ -1,3 +1,4 @@
+import type {Today} from '../../../core/types';
 import type {DayLogPayload, DayLogResponse} from '../types/index.ts';
 import {apiFetch} from '../../../core/http/fetchClient';
 
@@ -7,7 +8,4 @@ export const postDayLogToDb = async (payload: DayLogPayload, winchId: number = p
         body: JSON.stringify(payload),
     });
 };
-
-export const getDayLog = async (winchId: number, day: string): Promise<DayLogResponse[]> => {
-    return apiFetch<DayLogResponse[]>(`/winch/${winchId}/day_log?day=${day}`);
-};
+export const getToday = async (winchId: number): Promise<Today> => apiFetch<Today>(`/winches/${winchId}/today`);

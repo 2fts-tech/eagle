@@ -1,337 +1,208 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { WinchTab } from './WinchTab.tsx';
-import { getDayLog, postDayLogToDb } from '../features/day-ops/api/dayOpsClient.ts';
-import { getLaunches, postLaunchCorrections } from '../features/launch-ops/api/launchClient.ts';
-import { getOperatorsForSquadron } from '../core/http/operatorsClient.ts';
-import { exportLog } from '../app/utils/exportLog.ts';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {WinchTab} from './WinchTab.tsx';
+import {getToday, postDayLogToDb} from '../features/day-ops/api/dayOpsClient.ts';
+import {postLaunchCorrections, postLaunchToDb} from '../features/launch-ops/api/launchClient.ts';
+import {exportLog} from '../app/utils/exportLog.ts';
+import type {DayLogResponse} from '../features/day-ops/types';
+import type {Stage, Today} from '../core/types';
+import {deferred} from '../test/deferred';
+import {BLOGGS, JONES, makeLaunch, makeToday} from '../test/today';
 
-vi.mock('../features/day-ops/api/dayOpsClient.ts', () => ({
-    getDayLog: vi.fn(),
-    postDayLogToDb: vi.fn().mockResolvedValue({}),
-}));
+vi.mock('../features/day-ops/api/dayOpsClient.ts', () => ({getToday: vi.fn(), postDayLogToDb: vi.fn()}));
 vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
-    getLaunches: vi.fn(),
-    postLaunchCorrections: vi.fn().mockResolvedValue([]),
+    postLaunchToDb: vi.fn(),
+    postLaunchCorrections: vi.fn(),
+    removeLaunchFromDb: vi.fn(),
 }));
-vi.mock('../core/http/operatorsClient.ts', () => ({
-    getOperatorsForSquadron: vi.fn(),
-}));
-vi.mock('../app/utils/exportLog.ts', () => ({
-    exportLog: vi.fn(),
-}));
+vi.mock('../app/utils/exportLog.ts', () => ({exportLog: vi.fn()}));
 
-vi.mock('../features/launch-ops/components/LaunchPanel', () => ({
-    LaunchPanel: ({ children }: { children?: React.ReactNode }) => <div data-testid="launch-panel">{children}</div>,
-}));
-vi.mock('../features/winch-ops/components/DailyInspectionPanel', () => ({
-    DailyInspectionPanel: ({
-        onComplete,
-        onSignDI,
-        onSubmitCorrections,
-    }: {
-        onComplete: () => void;
-        onSignDI?: (hours: number) => Promise<void>;
-        onSubmitCorrections?: (corrections: { left: number | null; right: number | null }) => Promise<unknown>;
-    }) => (
-        <div data-testid="daily-inspection-panel">
-            <button onClick={async () => {
-                await onSignDI?.(125.5);
-                onComplete();
-            }}>Sign Test DI</button>
-            <button onClick={() => onSubmitCorrections?.({ left: 20, right: null })}>Submit Test Corrections</button>
-        </div>
-    ),
-}));
-vi.mock('../features/day-ops/components/SignOnPanel.tsx', () => ({
-    SignOnPanel: ({onComplete}: {onComplete: () => void}) => (
-        <div data-testid="sign-on-panel">
-            <button onClick={onComplete}>Sign On</button>
-        </div>
-    ),
-}));
-vi.mock('../features/trainee-ops/components/TraineeWing.tsx', () => ({
-    TraineeWing: ({ children }: { children?: React.ReactNode }) => (
-        <div data-testid="trainee-wing">{children}</div>
-    ),
-}));
-vi.mock('../features/trainee-ops/components/TraineeAssignmentPanel.tsx', () => ({
-    TraineeAssignmentPanel: ({ recordSignOn }: { recordSignOn: (trainee: string | null) => Promise<unknown> }) => (
-        <div data-testid="trainee-assignment-panel">
-            <button onClick={() => recordSignOn('NEW-TRAINEE')}>Assign Trainee</button>
-        </div>
-    ),
-}));
-vi.mock('../features/day-ops/components/SkylogValues', () => ({
-    SkylogValues: ({ onExportLog, finishHours }: { onExportLog: () => void; finishHours: number | null }) => (
-        <div data-testid="skylog-values">
-            <span>{finishHours}</span>
-            <button onClick={onExportLog}>Download Logs</button>
-        </div>
-    ),
-}));
-vi.mock('../features/remarks-repairs/components/RemarksRepairsPanel.tsx', () => ({
-    RemarksRepairsPanel: () => <div data-testid="remarks-repairs-panel" /> as React.ReactElement,
-}));
-vi.mock('../features/day-ops/components/FinishDayPanel.tsx', () => ({
-    FinishDayPanel: ({ onFinished, diHours }: {
-        onFinished: (hours: number) => void;
-        diHours: number | null;
-    }) => (
-        <div data-testid="finish-day-panel">
-            <span data-testid="di-hours">{diHours}</span>
-            <button onClick={() => onFinished(10)}>Finish Day</button>
-        </div>
-    ),
-}));
+const SCREENS: Record<Stage, string> = {
+    inspection: 'Enter the current drum totals.',
+    sign_on: 'This winch has already been inspected today.',
+    launch: 'Launch Panel',
+    finished: 'Skylog Values',
+};
+
+const openTab = async (today?: Today) => {
+    if (today) vi.mocked(getToday).mockResolvedValue(today);
+    render(<WinchTab squadronId="123 VGS" operatorSn="OP1" winchId={1}/>);
+    await act(async () => {});
+};
+const press = async (name: string | RegExp) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', {name, hidden: true})); });
+};
+const expectScreen = (stage: Stage) => {
+    for (const [name, text] of Object.entries(SCREENS)) {
+        if (name === stage) expect(screen.getByText(text)).toBeInTheDocument();
+        else expect(screen.queryByText(text)).not.toBeInTheDocument();
+    }
+};
 
 describe('WinchTab', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        vi.mocked(getOperatorsForSquadron).mockResolvedValue([]);
+        vi.resetAllMocks();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.mocked(postDayLogToDb).mockResolvedValue({} as DayLogResponse);
+        vi.mocked(postLaunchCorrections).mockResolvedValue([]);
     });
 
-    it('renders DailyInspectionPanel when no DI exists today', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
-
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
-
-        await waitFor(() => {
-            expect(screen.getByTestId('daily-inspection-panel')).toBeInTheDocument();
-        });
+    afterEach(() => {
+        vi.useRealTimers();
     });
 
-    it('passes onSubmitCorrections to DailyInspectionPanel which calls postLaunchCorrections without polluting launch history', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
-        const mockCorrectionsResponse = [
-            {
-                launch_id: 101,
-                launch_number: 20,
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                drum: 'left' as const,
-                timestamp: '2026-09-16T00:00:00Z',
-                operator_sn: 'OFF-1001',
-            },
-        ];
-        vi.mocked(postLaunchCorrections).mockResolvedValue(mockCorrectionsResponse);
+    it.each(Object.keys(SCREENS) as Stage[])('shows the screen for the %s stage', async (stage) => {
+        await openTab(makeToday({stage}));
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
-
-        await waitFor(() => {
-            expect(screen.getByTestId('daily-inspection-panel')).toBeInTheDocument();
-        });
-
-        await act(async () => {
-            fireEvent.click(screen.getByText('Submit Test Corrections'));
-        });
-
-        expect(postLaunchCorrections).toHaveBeenCalledWith({
-            winch_id: 1,
-            squadron_id: '123 VGS',
-            operator_sn: 'OFF-1001',
-            left: 20,
-            right: null,
-        });
+        expectScreen(stage);
+        expect(getToday).toHaveBeenCalledExactlyOnceWith(1);
     });
 
-    it('stores newly signed DI hours before moving to sign-on', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
+    it('shows no form until the day has loaded', async () => {
+        const reply = deferred<Today>();
+        vi.mocked(getToday).mockReturnValue(reply.promise);
+        await openTab();
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
 
-        await waitFor(() => {
-            expect(screen.getByTestId('daily-inspection-panel')).toBeInTheDocument();
-        });
-
-        await act(async () => {
-            fireEvent.click(screen.getByText('Sign Test DI'));
-        });
-
-        await waitFor(() => {
-            expect(screen.getByTestId('sign-on-panel')).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByText('Sign On'));
-        await waitFor(() => {
-            expect(screen.getByTestId('finish-day-panel')).toBeInTheDocument();
-            expect(screen.getByTestId('di-hours')).toHaveTextContent('125.5');
-        });
+        await act(async () => reply.resolve(makeToday()));
+        expectScreen('launch');
     });
 
-    it('renders SignOnPanel when DI exists but operator is not signed on', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([
-            {
-                id: 1,
-                type: 'di',
-                operator_sn: 'OTHER-OP',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-        ]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
+    it('says why a load failed and offers to try again, instead of asking for an inspection', async () => {
+        vi.mocked(getToday).mockRejectedValueOnce(new Error('Winch not found'));
+        await openTab();
+        expect(screen.getByText('Winch not found')).toBeInTheDocument();
+        expect(screen.queryByText(SCREENS.inspection)).not.toBeInTheDocument();
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
+        vi.mocked(getToday).mockResolvedValue(makeToday());
+        await press('Try again');
 
-        await waitFor(() => {
-            expect(screen.getByTestId('sign-on-panel')).toBeInTheDocument();
-        });
+        expectScreen('launch');
+        expect(screen.queryByText('Winch not found')).not.toBeInTheDocument();
     });
 
-    it('navigates from Finish Day to Skylog Values and exports log there', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([
-            {
-                id: 1,
-                type: 'di',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-            {
-                id: 2,
-                type: 'sign_on',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-        ]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
+    it('leaves the screen alone when a reload fails', async () => {
+        await openTab(makeToday({cable_check_signed: false, launches: {left: [makeLaunch('1')], right: []}}));
+        vi.mocked(getToday).mockRejectedValue(new Error('offline'));
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
+        await press('Sign Cable Check');
 
-        await waitFor(() => {
-            expect(screen.getByTestId('launch-panel')).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByText('Finish Day'));
-        await waitFor(() => {
-            expect(screen.getByTestId('skylog-values')).toBeInTheDocument();
-        });
-        fireEvent.click(screen.getByText('Download Logs'));
-        expect(exportLog).toHaveBeenCalledExactlyOnceWith(1, vi.mocked(getDayLog).mock.calls[0][1]);
+        expect(getToday).toHaveBeenCalledTimes(2);
+        expectScreen('launch');
+        expect(screen.queryByRole('button', {name: 'Try again'})).not.toBeInTheDocument();
     });
 
-    it('opens a finished day on Skylog Values and exports it', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([
-            {
-                id: 1,
-                type: 'di',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-            {
-                id: 2,
-                type: 'sign_on',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-            {
-                id: 3,
-                type: 'finish_day',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 10,
-                trainee: null,
-                timestamp: '2026-09-16T18:00:00Z',
-                day: '2026-09-16',
-            },
-        ]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
+    it('sends the drum corrections before it loads the next screen', async () => {
+        const corrected = deferred<[]>();
+        vi.mocked(postLaunchCorrections).mockReturnValue(corrected.promise);
+        await openTab(makeToday({stage: 'inspection', brought_forward: {left: 15, right: 8, hours: 49.5}}));
+        await press('Retrieve data from cloud');
+        fireEvent.change(screen.getByPlaceholderText('e.g. 12'), {target: {value: '20'}});
+        vi.mocked(getToday).mockResolvedValue(makeToday({stage: 'sign_on'}));
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
+        await press('Sign DI');
 
-        await waitFor(() => {
-            expect(screen.getByTestId('skylog-values')).toBeInTheDocument();
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'di', hours: 49.5}));
+        expect(postLaunchCorrections).toHaveBeenCalledExactlyOnceWith({
+            winch_id: 1, squadron_id: '123 VGS', operator_sn: 'OP1', left: 20, right: null,
         });
+        expect(getToday).toHaveBeenCalledOnce();
 
-        fireEvent.click(screen.getByText('Download Logs'));
-        expect(exportLog).toHaveBeenCalledExactlyOnceWith(1, vi.mocked(getDayLog).mock.calls[0][1]);
+        await act(async () => corrected.resolve([]));
+        expectScreen('sign_on');
     });
 
-    it('renders TraineeAssignmentPanel in TraineeWing and handles trainee sign-on', async () => {
-        vi.mocked(getDayLog).mockResolvedValue([
-            {
-                id: 1,
-                type: 'di',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-            {
-                id: 2,
-                type: 'sign_on',
-                operator_sn: 'OFF-1001',
-                squadron_id: '123 VGS',
-                winch_id: 1,
-                hours: 0,
-                trainee: null,
-                timestamp: '2026-09-16T00:00:00Z',
-                day: '2026-09-16',
-            },
-        ]);
-        vi.mocked(getLaunches).mockResolvedValue([]);
+    it('names whoever is signed on, and moves to the launch screen after signing on', async () => {
+        await openTab(makeToday({stage: 'sign_on', signed_on: {operator: BLOGGS, trainee: null}}));
+        expect(screen.getByText('Current operator: Charlie Bloggs')).toBeInTheDocument();
+        vi.mocked(getToday).mockResolvedValue(makeToday());
 
-        render(
-            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
-        );
+        await press(/Walkaround complete/);
 
-        await waitFor(() => {
-            expect(screen.getByTestId('trainee-wing')).toBeInTheDocument();
-            expect(screen.getByTestId('trainee-assignment-panel')).toBeInTheDocument();
-        });
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'sign_on', trainee: null}));
+        expectScreen('launch');
+    });
 
-        await act(async () => {
-            fireEvent.click(screen.getByText('Assign Trainee'));
-        });
+    it('asks for the cable check until it is signed', async () => {
+        await openTab(makeToday({cable_check_signed: false}));
+        expect(screen.queryByRole('button', {name: /Left Drum/})).not.toBeInTheDocument();
+        vi.mocked(getToday).mockResolvedValue(makeToday());
 
-        expect(postDayLogToDb).toHaveBeenCalledWith(expect.objectContaining({
-            squadron_id: '123 VGS',
-            winch_id: 1,
-            operator_sn: 'OFF-1001',
-            trainee: 'NEW-TRAINEE',
-            type: 'sign_on',
+        await press('Sign Cable Check');
+
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'cable_check'}));
+        expect(screen.getByRole('button', {name: /Left Drum/})).toBeInTheDocument();
+    });
+
+    it('shows the launches on each drum, and does not count burns', async () => {
+        await openTab(makeToday({
+            launches: {left: [makeLaunch('1'), makeLaunch('2'), makeLaunch('3', {number: null, is_burn: true})], right: [makeLaunch('4')]},
         }));
+
+        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('2 launches');
+        expect(screen.getByRole('button', {name: /Right Drum/})).toHaveTextContent('1 launches');
+    });
+
+    it('checks the finish hours against the inspection, then shows the finished day', async () => {
+        await openTab(makeToday({inspection_hours: 50}));
+        const hours = screen.getByPlaceholderText('e.g. 126.2');
+        fireEvent.change(hours, {target: {value: '50'}});
+        expect(screen.getByText('Must be greater than DI hours 50')).toBeInTheDocument();
+        fireEvent.change(hours, {target: {value: '56.5'}});
+        vi.mocked(getToday).mockResolvedValue(makeToday({
+            stage: 'finished', finish_hours: 56.5, launches: {left: [makeLaunch('1')], right: []},
+        }));
+
+        await act(async () => { fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day', hidden: true})[1]); });
+
+        expectScreen('finished');
+        expect(screen.getByText('56.5')).toBeInTheDocument();
+        expect(screen.getByText('Left Drum Total').nextSibling).toHaveTextContent('1');
+    });
+
+    it('exports the day on the screen, even when the phone has reached the next one', async () => {
+        vi.useFakeTimers({now: new Date('2026-09-17T09:00:00Z'), toFake: ['Date']});
+        await openTab(makeToday({stage: 'finished', day: '2026-09-16'}));
+
+        await press('Download Logs');
+
+        expect(exportLog).toHaveBeenCalledExactlyOnceWith(1, '2026-09-16');
+    });
+
+    it('keeps the trainee driving when the day reloads', async () => {
+        const day = makeToday({cable_check_signed: false, signed_on: {operator: JONES, trainee: BLOGGS}});
+        await openTab(day);
+        await press('Charlie Bloggs');
+        vi.mocked(getToday).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee: {...BLOGGS}}});
+        await press('Sign Cable Check');
+
+        vi.mocked(postLaunchToDb).mockReturnValue(new Promise(() => {}));
+        await press(/Left Drum/);
+
+        expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({operator_sn: 'OP2'}));
+    });
+
+    it('changes the trainee, and shows the service number of one who has left', async () => {
+        await openTab(makeToday({signed_on: {operator: JONES, trainee: {service_no: 'GONE', name: 'GONE'}}}));
+        await press('Change trainee (GONE)');
+        fireEvent.mouseDown(screen.getAllByRole('combobox', {hidden: true}).at(-1)!);
+        const options = within(screen.getByRole('listbox'));
+        expect(options.queryByText('Geronimo Jones')).not.toBeInTheDocument();
+        fireEvent.click(options.getByText('Charlie Bloggs'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
+
+        await press('Confirm');
+
+        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'sign_on', trainee: 'OP2'}));
+        expect(screen.getByRole('button', {name: 'Change trainee (Charlie Bloggs)', hidden: true})).toBeInTheDocument();
+    });
+
+    it('lets the operator carry out a repair', async () => {
+        await openTab(makeToday());
+
+        fireEvent.mouseDown(screen.getAllByRole('combobox', {hidden: true})[0]);
+
+        expect(within(screen.getByRole('listbox')).getByText('Geronimo Jones')).toBeInTheDocument();
     });
 });

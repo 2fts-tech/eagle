@@ -5,10 +5,6 @@ import {FinishDayPanel} from './FinishDayPanel.tsx';
 
 const mockFinishDay = vi.fn();
 
-vi.mock('../../../app/hooks/useSessionIdentity.ts', () => ({
-    useSessionIdentity: vi.fn(() => ({winchId: 42})),
-}));
-
 vi.mock('../hooks/useDayOps', () => ({
     useDayOps: vi.fn(() => ({finishDay: mockFinishDay})),
 }));
@@ -20,7 +16,7 @@ describe('FinishDayPanel', () => {
     });
 
     const renderPanel = (props: Partial<React.ComponentProps<typeof FinishDayPanel>> = {}) =>
-        render(<FinishDayPanel isLoading={false} diHours={120} onFinished={vi.fn()} {...props}/>);
+        render(<FinishDayPanel isLoading={false} diHours={120} {...props}/>);
 
     it('opens with Finish Day disabled and no download action', () => {
         renderPanel();
@@ -37,15 +33,13 @@ describe('FinishDayPanel', () => {
         expect(screen.getAllByRole('button', {name: 'Finish Day'})[1]).toBeDisabled();
     });
 
-    it('submits valid finish-day hours and notifies the parent', async () => {
-        const onFinished = vi.fn();
-        renderPanel({onFinished});
+    it('submits valid finish-day hours', async () => {
+        renderPanel();
         fireEvent.click(screen.getByRole('button', {name: 'Finish Day'}));
         fireEvent.change(screen.getByPlaceholderText('e.g. 126.2'), {target: {value: '126.2'}});
         fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day'})[1]);
         await waitFor(() => {
             expect(mockFinishDay).toHaveBeenCalledWith(126.2);
-            expect(onFinished).toHaveBeenCalledWith(126.2);
         });
     });
 

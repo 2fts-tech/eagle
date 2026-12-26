@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {Box, Button, Stack} from '@mui/material';
+import type {Person} from '../../../core/types';
 import type {DrumLaunchStatus, PanelType} from '../types';
 import {RemarksPanel} from './RemarksPanel.tsx';
 import {RepairsPanel} from './RepairsPanel.tsx';
@@ -9,10 +10,10 @@ import type {SxProps, Theme} from '@mui/material/styles';
 type RemarksRepairsPanelProps = {
     winchId: number;
     derived: DrumLaunchStatus;
-    squadronId: string;
+    crew: Person[];
 };
 
-export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, derived, squadronId }) => {
+export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, derived, crew }) => {
     const [activePanel, setActivePanel] = useState<PanelType>(null);
 
     const handleToggle = (panel: PanelType) => {
@@ -50,7 +51,7 @@ export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchI
                     <RemarksPanel winchId={winchId} derived={derived}/>
                 </Box>
                 <Box sx={{display: activePanel === 'repairs' ? 'block' : 'none'}}>
-                    <RepairsPanel winchId={winchId} derived={derived} squadronId={squadronId}/>
+                    <RepairsPanel winchId={winchId} derived={derived} crew={crew}/>
                 </Box>
             </Box>
         </Box>

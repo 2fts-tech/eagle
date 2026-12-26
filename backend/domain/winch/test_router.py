@@ -1,50 +1,10 @@
-import pytest_asyncio
-import pytest
 from unittest.mock import patch
+
+import pytest
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy import text
-from datetime import date, datetime, timezone, timedelta
-from domain.squadron.model import Squadron
-from domain.winch.model import Winch
-from domain.operator.model import Operator
-from domain.day_log.model import Day_Log
-from domain.launch.model import Launch
+
 from main import app
-
-@pytest_asyncio.fixture
-async def setup_data(db_session):
-    sqn = Squadron(id="123 VGS")
-    winch = Winch(id=1, registration="VX001", squadron_id="123 VGS")
-    op = Operator(service_no="123456", auth_subject="oid1", name="Test Op", squadron_id="123 VGS", qualification_level="operator")
-    
-    db_session.add_all([sqn, winch, op])
-    await db_session.flush()
-
-    day_log = Day_Log(
-        squadron_id="123 VGS", winch_id=1, type="sign_on", operator_sn="123456", hours=100.5, timestamp=datetime.now(timezone.utc)
-    )
-    
-    launch = Launch(
-        squadron_id="123 VGS", winch_id=1, drum="left", launch_number=1,
-        timestamp=datetime.now(timezone.utc), operator_sn="123456"
-    )
-    launch2 = Launch(
-        squadron_id="123 VGS", winch_id=1, drum="right", launch_number=2,
-        timestamp=datetime.now(timezone.utc) - timedelta(days=1), operator_sn="123456"
-    )
-    db_session.add_all([day_log, launch, launch2])
-    await db_session.commit()
-
-@pytest.mark.asyncio
-async def test_get_bf_info(setup_data):
-    today = date.today().isoformat()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/1/bf_info?day={today}")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["hours"] == 100.5
-    assert data["right"] == 2
-    assert data["left"] is None
 
 @pytest.mark.asyncio
 async def test_create_day_log_rollback(db_session):
@@ -152,26 +112,3 @@ async def test_create_day_log_commits_after_authorization_queries(db_session):
         text("SELECT COUNT(*) FROM day_log WHERE winch_id = 1002")
     )
     assert result.scalar() == 1
-
-
-@pytest.mark.asyncio
-async def test_get_bf_info_with_prior_day_correction(db_session):
-    sqn = Squadron(id="700 VGS")
-    winch = Winch(id=700, registration="VX700", squadron_id="700 VGS")
-    op = Operator(service_no="SN700", auth_subject="oid700", name="Op 700", squadron_id="700 VGS", qualification_level="operator")
-    db_session.add_all([sqn, winch, op])
-    await db_session.commit()
-
-    # Day 1: normal launch 10, then correction 50
-    l1 = Launch(squadron_id="700 VGS", winch_id=700, drum="left", launch_number=10, timestamp=datetime(2026, 6, 1, 9, 0, 0), operator_sn="SN700")
-    c1 = Launch(squadron_id="700 VGS", winch_id=700, drum="left", launch_number=50, remarks=["corrected brought forward"], timestamp=datetime(2026, 6, 1, 9, 30, 0), operator_sn="SN700")
-    db_session.add_all([l1, c1])
-    await db_session.commit()
-
-    day2_str = "2026-06-02"
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/700/bf_info?day={day2_str}")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["left"] == 50
-    assert data["right"] is None

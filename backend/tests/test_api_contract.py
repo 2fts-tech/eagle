@@ -3,7 +3,7 @@
 Launch permissions are in domain/launch/test_authorization_rules.py.
 
 World: winches 1 and 2 belong to squadrons A and B. OP-A and OP-A2 are in A,
-OP-B is in B. EMPTY VGS has no operators and no winches. The caller is OP-A.
+OP-B is in B. The caller is OP-A.
 """
 from datetime import datetime, time, timedelta, timezone
 
@@ -24,24 +24,22 @@ from domain.squadron.model import Squadron
 from domain.winch.model import Winch
 from main import app
 
-SQN_A, SQN_B, SQN_EMPTY, SQN_MISSING = "A VGS", "B VGS", "EMPTY VGS", "GHOST VGS"
+SQN_A, SQN_B, SQN_MISSING = "A VGS", "B VGS", "GHOST VGS"
 DAY = "2026-06-06"
 MORNING = datetime(2026, 6, 6, 9, 0, 0)
 
 WINCH_NOT_FOUND = "Winch not found"
 WINCH_REFUSED = "Operator is not authorized for this winch"
-SQUADRON_REFUSED = "Squadron is not authorized"
 OPERATOR_REFUSED = "Operator does not match the authenticated user"
 DAY_LOG_MISMATCH = "Day-log squadron and operator must match the authorized winch"
 OUTAGE = "Database temporarily unavailable; retry shortly."
 
 OP_A = {"service_no": "OP-A", "name": "Operator OP-A", "squadron_id": SQN_A, "qualification_level": "operator"}
-OP_A2 = {**OP_A, "service_no": "OP-A2", "name": "Operator OP-A2"}
 
 
 @pytest_asyncio.fixture
 async def world(db_session):
-    db_session.add_all([Squadron(id=sqn) for sqn in (SQN_A, SQN_B, SQN_EMPTY)])
+    db_session.add_all([Squadron(id=sqn) for sqn in (SQN_A, SQN_B)])
     db_session.add_all([
         Winch(id=1, registration="W1", squadron_id=SQN_A),
         Winch(id=2, registration="W2", squadron_id=SQN_B),
@@ -110,16 +108,14 @@ async def count(db_session, model) -> int:
     return await db_session.scalar(select(func.count()).select_from(model))
 
 
-# --- Every endpoint that names a winch or a squadron ---
+# --- Every endpoint that names a winch ---
 
 REMARK = {"text": "PLF"}
 REPAIR = {"text": "rope", "worker_sn": "OP-A", "supervisor_sn": "OP-A2"}
 
 WINCH_ENDPOINTS = [
     ("GET", "/winches/{winch}/export?day=" + DAY, None),
-    ("GET", "/winch/{winch}/bf_info?day=" + DAY, None),
-    ("GET", "/winch/{winch}/day_log?day=" + DAY, None),
-    ("GET", "/launches?winch_id={winch}&day=" + DAY, None),
+    ("GET", "/winches/{winch}/today", None),
     ("POST", "/winches/{winch}/launches/1/remarks", REMARK),
     ("POST", "/winches/{winch}/launches/1/repairs", REPAIR),
 ]
@@ -139,18 +135,6 @@ async def test_another_squadrons_winch_is_refused(method, path, body, world):
     assert_refused(await call(method, path.format(winch=2), json=body), 403, WINCH_REFUSED)
     launch = await world.get(Launch, 1, populate_existing=True)
     assert (launch.remarks, launch.repairs) == ([], [])
-
-
-@pytest.mark.asyncio
-async def test_operator_list_refusals(world):
-    path = "/squadrons/{}/operators"
-    assert_refused(await call("GET", path.format(SQN_B)), 403, SQUADRON_REFUSED)
-
-    sign_in(squadron_id=SQN_MISSING)
-    assert_refused(await call("GET", path.format(SQN_MISSING)), 404, "Squadron not found")
-
-    sign_in(squadron_id=SQN_EMPTY)
-    assert_refused(await call("GET", path.format(SQN_EMPTY)), 404, "Operators not found")
 
 
 # --- Home ---
@@ -177,20 +161,96 @@ async def test_home_shows_the_operator_and_how_far_each_of_their_winches_has_got
     ]})
 
 
-# --- Launches ---
+# --- A winch's day ---
+
+ANN, AMY = ({"service_no": sn, "name": f"Operator {sn}"} for sn in ("OP-A", "OP-A2"))
 
 
 @pytest.mark.asyncio
-async def test_launches_are_listed_for_one_winch_and_day(world):
-    second = await seed_launch(world, 2, timestamp=MORNING)
-    first = await seed_launch(world, 1, timestamp=MORNING + timedelta(hours=1), drum="right")
-    await seed_launch(world, 3, timestamp=MORNING - timedelta(days=1))
-    await seed_launch(world, 4, squadron_id=SQN_B, winch_id=2)
+async def test_today_has_everything_a_winch_tab_shows(world):
+    today = datetime.now(timezone.utc).date()
+    nine = datetime.combine(today, time(9))
+    await seed_log(world, 1, type="finish_day", hours=315.6, timestamp=nine - timedelta(days=1))
+    await seed_log(world, 2, type="di", hours=316.0, timestamp=nine)
+    await seed_log(world, 3, type="cable_check", timestamp=nine)
+    await seed_log(world, 4, trainee="OP-A2", timestamp=nine)
+    await seed_launch(world, 1, launch_number=3156, timestamp=nine - timedelta(days=1))
+    await seed_launch(world, 2, launch_number=3157, timestamp=nine + timedelta(minutes=15),
+                      remarks=["late release"], repairs=[REPAIR])
+    await seed_launch(world, 3, launch_number=None, timestamp=nine + timedelta(minutes=30), operator_sn="OP-A2")
+    await seed_launch(world, 4, launch_number=1, timestamp=nine + timedelta(minutes=45), drum="right")
 
-    response = await call("GET", f"/launches?winch_id=1&day={DAY}")
+    response = await call("GET", "/winches/1/today")
 
-    assert response.status_code == 200
-    assert response.json() == [first, second], "ordered by launch ID, not by time"
+    assert (response.status_code, response.json()) == (200, {
+        "winch": {"id": 1, "registration": "W1"},
+        "day": f"{today}",
+        "stage": "launch",
+        "brought_forward": {"left": 3156, "right": None, "hours": 315.6},
+        "inspection_hours": 316.0,
+        "finish_hours": None,
+        "cable_check_signed": True,
+        "signed_on": {"operator": ANN, "trainee": AMY},
+        "crew": [ANN, AMY],
+        "launches": {
+            "left": [
+                {"id": "2", "number": 3157, "is_burn": False, "launched_at": f"{today}T09:15:00Z",
+                 "driver_sn": "OP-A", "remarks": ["late release"], "repairs": [REPAIR]},
+                {"id": "3", "number": None, "is_burn": True, "launched_at": f"{today}T09:30:00Z",
+                 "driver_sn": "OP-A2", "remarks": [], "repairs": []},
+            ],
+            "right": [
+                {"id": "4", "number": 1, "is_burn": False, "launched_at": f"{today}T09:45:00Z",
+                 "driver_sn": "OP-A", "remarks": [], "repairs": []},
+            ],
+        },
+    })
+
+
+@pytest.mark.asyncio
+async def test_today_on_a_winch_that_has_never_been_used(world):
+    response = await call("GET", "/winches/1/today")
+
+    assert (response.status_code, response.json()) == (200, {
+        "winch": {"id": 1, "registration": "W1"},
+        "day": f"{datetime.now(timezone.utc).date()}",
+        "stage": "inspection",
+        "brought_forward": {"left": None, "right": None, "hours": None},
+        "inspection_hours": None,
+        "finish_hours": None,
+        "cable_check_signed": False,
+        "signed_on": None,
+        "crew": [ANN, AMY],
+        "launches": {"left": [], "right": []},
+    })
+
+
+@pytest.mark.asyncio
+async def test_yesterdays_day_does_not_carry_on_into_today(world):
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    for log_id, log_type in enumerate(("di", "cable_check", "sign_on"), start=1):
+        await seed_log(world, log_id, type=log_type, timestamp=yesterday)
+
+    today = (await call("GET", "/winches/1/today")).json()
+
+    assert today["stage"] == "inspection"
+    assert (today["cable_check_signed"], today["signed_on"]) == (False, None)
+
+
+@pytest.mark.asyncio
+async def test_a_finished_winch_shows_its_hours_to_everyone(world):
+    now = datetime.now(timezone.utc)
+    await seed_log(world, 1, type="di", hours=316.0, timestamp=now)
+    await seed_log(world, 2, type="finish_day", hours=320.5, timestamp=now)
+    sign_in("OP-A2")
+
+    today = (await call("GET", "/winches/1/today")).json()
+
+    assert (today["stage"], today["inspection_hours"], today["finish_hours"]) == ("finished", 316.0, 320.5)
+    assert today["brought_forward"]["hours"] is None, "today's readings are not brought forward"
+
+
+# --- Launches ---
 
 
 @pytest.mark.asyncio
@@ -321,7 +381,6 @@ async def test_a_repair_needs_two_people_from_the_squadron(supervisor, detail, w
 
 @pytest.mark.asyncio
 async def test_export_has_everything_the_spreadsheet_needs(world):
-    ann, amy = ({"service_no": sn, "name": f"Operator {sn}"} for sn in ("OP-A", "OP-A2"))
     moved = {"service_no": "OP-B", "name": "OP-B"}  # now in another squadron
     await seed_log(world, 1, type="di", hours=315.6, timestamp=MORNING - timedelta(hours=1))
     await seed_log(world, 2, type="cable_check", operator_sn="OP-A2", timestamp=MORNING)
@@ -342,19 +401,19 @@ async def test_export_has_everything_the_spreadsheet_needs(world):
         "brought_forward": {"left": 3156, "right": None},
         "inspection_hours": 315.6,
         "finish_hours": 320.1,
-        "inspected_by": ann,
-        "cable_checked_by": amy,
+        "inspected_by": ANN,
+        "cable_checked_by": AMY,
         "sign_ons": [
-            {"operator": ann, "trainee": amy, "signed_on_at": "2026-06-06T10:00:00Z"},
+            {"operator": ANN, "trainee": AMY, "signed_on_at": "2026-06-06T10:00:00Z"},
             {"operator": moved, "trainee": None, "signed_on_at": "2026-06-06T11:00:00Z"},
         ],
         "launches": {
             "left": [
-                {"number": 3157, "is_burn": False, "driver": ann, "remarks": ["PLF", "late"],
-                 "repairs": [{"text": "rope", "worker": ann, "supervisor": amy}]},
+                {"number": 3157, "is_burn": False, "driver": ANN, "remarks": ["PLF", "late"],
+                 "repairs": [{"text": "rope", "worker": ANN, "supervisor": AMY}]},
                 {"number": None, "is_burn": True, "driver": moved, "remarks": [], "repairs": []},
             ],
-            "right": [{"number": 7, "is_burn": False, "driver": ann, "remarks": [], "repairs": []}],
+            "right": [{"number": 7, "is_burn": False, "driver": ANN, "remarks": [], "repairs": []}],
         },
     })
 
@@ -384,19 +443,6 @@ async def test_export_of_a_day_with_no_records_is_empty(world):
 
 
 @pytest.mark.asyncio
-async def test_day_logs_are_listed_for_one_winch_and_day(world):
-    inspection = await seed_log(world, 1, type="di", hours=100.5)
-    sign_on = await seed_log(world, 2, trainee="OP-A2")
-    await seed_log(world, 3, timestamp=MORNING - timedelta(days=1))
-    await seed_log(world, 4, squadron_id=SQN_B, winch_id=2)
-
-    response = await call("GET", f"/winch/1/day_log?day={DAY}")
-
-    assert response.status_code == 200
-    assert sorted(response.json(), key=lambda log: log["id"]) == [inspection, sign_on]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("winch", "changes", "status", "detail"), [
     pytest.param(999, {}, 404, WINCH_NOT_FOUND, id="winch-missing"),
     pytest.param(2, {}, 403, WINCH_REFUSED, id="winch-in-other-squadron"),
@@ -418,33 +464,6 @@ async def test_day_log_operator_must_be_in_the_winchs_squadron(world):
     body = {"squadron_id": SQN_A, "type": "di", "operator_sn": "OP-B"}
 
     assert_refused(await call("POST", "/winch/1/day_log", json=body), 403, DAY_LOG_MISMATCH)
-
-
-# --- Operators and squadrons ---
-
-
-@pytest.mark.asyncio
-async def test_operators_are_listed_for_a_squadron(world):
-    response = await call("GET", f"/squadrons/{SQN_A}/operators")
-
-    assert response.status_code == 200
-    assert sorted(response.json(), key=lambda operator: operator["service_no"]) == [OP_A, OP_A2]
-
-
-# --- Winches ---
-
-
-@pytest.mark.asyncio
-async def test_brought_forward_is_the_last_launches_and_the_latest_hours(world):
-    await seed_log(world, 1, hours=105.5)
-    await seed_log(world, 2, hours=100.0, timestamp=MORNING - timedelta(days=1))
-    await seed_log(world, 3, timestamp=MORNING + timedelta(hours=1))
-    await seed_launch(world, 1)
-    await seed_launch(world, 2, drum="right", launch_number=7, timestamp=MORNING - timedelta(days=1))
-
-    response = await call("GET", f"/winch/1/bf_info?day={DAY}")
-
-    assert (response.status_code, response.json()) == (200, {"left": None, "right": 7, "hours": 105.5})
 
 
 # --- Development reset ---
@@ -623,7 +642,7 @@ async def test_lost_database_gives_a_retryable_error(world):
     await world.execute(text("DROP TABLE launches"))
     await world.commit()
 
-    assert_outage(await call("GET", f"/launches?winch_id=1&day={DAY}"))
+    assert_outage(await call("GET", "/winches/1/today"))
     assert_outage(await record_launch())
 
 
@@ -644,7 +663,7 @@ async def test_health_reports_the_database(world):
 
 
 @pytest.mark.asyncio
-async def test_new_records_carry_a_time_zone_and_reread_ones_do_not(world):
+async def test_new_records_and_reread_launches_carry_a_time_zone(world):
     await open_today(world)
     today = datetime.now(timezone.utc).date()
 
@@ -654,10 +673,10 @@ async def test_new_records_carry_a_time_zone_and_reread_ones_do_not(world):
     })).json()
     [correction] = (await call("POST", "/launches/corrections", json={"winch_id": 1, "right": 5})).json()
     world.expunge_all()  # forget the saved rows, so the list is read from the database
-    [reread] = (await call("GET", f"/launches?winch_id=1&day={today}")).json()
+    [reread] = (await call("GET", "/winches/1/today")).json()["launches"]["left"]
 
     assert launch["timestamp"].endswith("Z")
     assert log["timestamp"].endswith("Z")
-    assert reread["timestamp"] + "Z" == launch["timestamp"]
+    assert reread["launched_at"] == launch["timestamp"]
     midnight = datetime.combine(today, time.min)
     assert correction["timestamp"] == (midnight - timedelta(seconds=1)).isoformat()

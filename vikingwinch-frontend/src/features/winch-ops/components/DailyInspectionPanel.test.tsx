@@ -2,16 +2,14 @@ import {render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {DailyInspectionPanel} from './DailyInspectionPanel.tsx';
-import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
-import {getBroughtForward} from '../api/winchClient.ts';
+import type {BroughtForward} from '../../../core/types';
 
 vi.mock('../../../app/hooks/useSessionIdentity.ts', () => ({
-    useSessionIdentity: vi.fn(),
+    useSessionIdentity: () => ({squadronId: 'sqn1', winchId: 42, operatorSn: 'OP1'}),
 }));
 
-vi.mock('../api/winchClient.ts', () => ({
-    getBroughtForward: vi.fn(),
-}));
+const NEW_WINCH: BroughtForward = {left: null, right: null, hours: null};
+const USED_WINCH: BroughtForward = {left: 15, right: 8, hours: 50};
 
 describe('DailyInspectionPanel', () => {
     const mockOnComplete = vi.fn();
@@ -20,17 +18,10 @@ describe('DailyInspectionPanel', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: null, right: null, hours: null});
-        vi.mocked(useSessionIdentity).mockReturnValue({
-            squadronId: 'sqn1',
-            winchId: 42,
-            operatorSn: 'OP1',
-            status: { status: 'open', winchId: 42 },
-        });
     });
 
     it('renders the component with inputs', async () => {
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
         expect(screen.getByText('Winch 42')).toBeInTheDocument();
         expect(screen.getByPlaceholderText('e.g. 12')).toBeInTheDocument(); // left drum
         expect(screen.getByPlaceholderText('e.g. 5')).toBeInTheDocument(); // right drum
@@ -42,99 +33,38 @@ describe('DailyInspectionPanel', () => {
 
     it('retrieves data from cloud and updates fields', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 150.5});
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
-
-        const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        await user.click(retrieveBtn);
-        await waitFor(() => {
-            expect(screen.getByDisplayValue('150.5')).toBeInTheDocument();
-        });
-    });
-
-    it('disables Sign DI and Retrieve buttons while retrieving data from cloud on mount', async () => {
-        let resolveBf: (val: { left: number | null; right: number | null; hours: number | null }) => void;
-        vi.mocked(getBroughtForward).mockImplementation(() => new Promise((resolve) => {
-            resolveBf = resolve;
-        }));
-
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
-
-        const signBtn = screen.getByRole('button', { name: 'Sign DI' });
-        const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        expect(signBtn).toBeDisabled();
-        expect(retrieveBtn).toBeDisabled();
-
-        resolveBf!({left: 10, right: 10, hours: 100});
-        await waitFor(() => {
-            expect(signBtn).toBeDisabled();
-            expect(retrieveBtn).not.toBeDisabled();
-        });
-    });
-
-    it('fetches cloud data once on mount and populates fields when clicking retrieve button without re-fetching', async () => {
-        const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 150.5});
-
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={USED_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        await waitFor(() => {
-            expect(retrieveBtn).not.toBeDisabled();
-        });
-
-        // Click retrieve button - populates fields from single fetch
         await user.click(retrieveBtn);
 
         expect(screen.getByDisplayValue('15')).toBeInTheDocument();
         expect(screen.getByDisplayValue('8')).toBeInTheDocument();
-        expect(screen.getByDisplayValue('150.5')).toBeInTheDocument();
-
-        // Clicking it again does NOT call API again
-        await user.click(retrieveBtn);
-        expect(getBroughtForward).toHaveBeenCalledTimes(1);
+        expect(screen.getByDisplayValue('50')).toBeInTheDocument();
+        expect(screen.queryByText(/missing/)).not.toBeInTheDocument();
     });
 
-    it('handles retrieve data missing fields', async () => {
+    it.each([
+        [NEW_WINCH, 'Brought forward data missing: left drum, right drum, hours.', [null, null, null]],
+        [{...USED_WINCH, right: null}, 'Brought forward data missing: right drum.', [15, null, 50]],
+    ])('names the values that are missing and fills in the rest', async (broughtForward, message, values) => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: null, right: null, hours: null});
+        render(<DailyInspectionPanel broughtForward={broughtForward} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        expect(screen.getByText(message)).toBeInTheDocument();
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        await user.click(screen.getByRole('button', { name: 'Retrieve data from cloud' }));
 
-        const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        await user.click(retrieveBtn);
-
-        await waitFor(() => {
-            expect(getBroughtForward).toHaveBeenCalledWith(42, expect.any(String));
-        });
-
-        expect(screen.queryByDisplayValue('15')).not.toBeInTheDocument();
-    });
-
-    it('handles retrieve data api failure gracefully', async () => {
-        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const user = userEvent.setup();
-
-        vi.mocked(getBroughtForward).mockRejectedValue(new Error('Fetch failed'));
-
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
-
-        const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        await user.click(retrieveBtn);
-
-        await waitFor(() => {
-            expect(consoleSpy).toHaveBeenCalledWith('Failed to fetch brought forward data', expect.any(Error));
-        });
-
-        consoleSpy.mockRestore();
+        for (const [i, placeholder] of ['e.g. 12', 'e.g. 5', 'e.g. 123.5'].entries()) {
+            expect(screen.getByPlaceholderText(placeholder)).toHaveValue(values[i]);
+        }
     });
 
     it('allows typing in fields and submitting', async () => {
         const user = userEvent.setup();
         mockOnSignDI.mockResolvedValue(undefined);
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         await user.type(screen.getByPlaceholderText('e.g. 12'), '20');
         await user.type(screen.getByPlaceholderText('e.g. 5'), '10');
@@ -151,7 +81,7 @@ describe('DailyInspectionPanel', () => {
         const user = userEvent.setup();
         mockOnSignDI.mockResolvedValue(undefined);
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         await user.type(screen.getByPlaceholderText('e.g. 12'), '20');
         await user.type(screen.getByPlaceholderText('e.g. 5'), '10');
@@ -167,7 +97,7 @@ describe('DailyInspectionPanel', () => {
         const user = userEvent.setup();
         mockOnSignDI.mockResolvedValue(undefined);
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         const leftInput = screen.getByPlaceholderText('e.g. 12');
         const rightInput = screen.getByPlaceholderText('e.g. 5');
@@ -192,7 +122,7 @@ describe('DailyInspectionPanel', () => {
         const user = userEvent.setup();
         mockOnSignDI.mockRejectedValue(new Error('Submit failed'));
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         await user.type(screen.getByPlaceholderText('e.g. 12'), '20');
         await user.type(screen.getByPlaceholderText('e.g. 5'), '10');
@@ -208,44 +138,10 @@ describe('DailyInspectionPanel', () => {
         consoleSpy.mockRestore();
     });
 
-    it('does not submit if session data is missing', async () => {
-        vi.mocked(useSessionIdentity).mockReturnValue({
-            squadronId: '',
-            winchId: null,
-            operatorSn: '',
-            status: { status: 'unselected' },
-        });
-
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
-
-        const signBtn = screen.getByRole('button', { name: 'Sign DI' });
-        expect(signBtn).toBeDisabled();
-
-        expect(mockOnSignDI).not.toHaveBeenCalled();
-    });
-
-    it('does not retrieve data if winchId is missing', async () => {
-        vi.mocked(useSessionIdentity).mockReturnValue({
-            squadronId: 'sqn1',
-            winchId: null,
-            operatorSn: 'OP1',
-            status: { status: 'unselected' },
-        });
-
-        const user = userEvent.setup();
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
-
-        const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
-        await user.click(retrieveBtn);
-
-        expect(getBroughtForward).not.toHaveBeenCalled();
-    });
-
     it('shows inline warning when drum value differs from cloud value and clears when restored', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={USED_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
         await user.click(retrieveBtn);
@@ -270,9 +166,8 @@ describe('DailyInspectionPanel', () => {
 
     it('shows inline warning for hours when changed and clears when restored', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
 
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={USED_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         const retrieveBtn = screen.getByRole('button', { name: 'Retrieve data from cloud' });
         await user.click(retrieveBtn);
@@ -297,12 +192,12 @@ describe('DailyInspectionPanel', () => {
 
     it('allows signing while inline warnings are displayed (non-blocking)', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -332,12 +227,12 @@ describe('DailyInspectionPanel', () => {
 
     it('submits corrections for both drums when both are changed', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -366,12 +261,12 @@ describe('DailyInspectionPanel', () => {
 
     it('submits corrections with null for right drum when only left drum changed', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -397,12 +292,12 @@ describe('DailyInspectionPanel', () => {
 
     it('submits corrections with null for left drum when only right drum changed', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -428,11 +323,11 @@ describe('DailyInspectionPanel', () => {
 
     it('does not submit corrections when drums match cloud values', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -454,11 +349,11 @@ describe('DailyInspectionPanel', () => {
 
     it('calls onSignDI with entered hours and makes no correction call when only hours changed', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -484,7 +379,7 @@ describe('DailyInspectionPanel', () => {
 
     it('blocks negative and non-integer characters on drum inputs and negative on hours while allowing decimal hours', async () => {
         const user = userEvent.setup();
-        render(<DailyInspectionPanel onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
+        render(<DailyInspectionPanel broughtForward={NEW_WINCH} onComplete={mockOnComplete} onSignDI={mockOnSignDI}/>);
 
         const leftInput = screen.getByPlaceholderText('e.g. 12');
         const hoursInput = screen.getByPlaceholderText('e.g. 123.5');
@@ -515,12 +410,12 @@ describe('DailyInspectionPanel', () => {
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const user = userEvent.setup();
 
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockRejectedValueOnce(new Error('Network error'));
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -578,12 +473,12 @@ describe('DailyInspectionPanel', () => {
 
     it('submits corrections when cloud totals are null (new winch) and user enters drum totals', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: null, right: null, hours: null});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={NEW_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
@@ -611,22 +506,17 @@ describe('DailyInspectionPanel', () => {
 
     it('shows warning and submits corrections when user enters values without clicking retrieve data from cloud', async () => {
         const user = userEvent.setup();
-        vi.mocked(getBroughtForward).mockResolvedValue({left: 15, right: 8, hours: 50.0});
         mockOnSignDI.mockResolvedValue(undefined);
         mockOnSubmitCorrections.mockResolvedValue([]);
 
         render(
             <DailyInspectionPanel
+                broughtForward={USED_WINCH}
                 onComplete={mockOnComplete}
                 onSignDI={mockOnSignDI}
                 onSubmitCorrections={mockOnSubmitCorrections}
             />
         );
-
-        // Wait for background fetch to complete
-        await waitFor(() => {
-            expect(getBroughtForward).toHaveBeenCalledWith(42, expect.any(String));
-        });
 
         const leftInput = screen.getByPlaceholderText('e.g. 12');
         const rightInput = screen.getByPlaceholderText('e.g. 5');
@@ -642,7 +532,7 @@ describe('DailyInspectionPanel', () => {
         await user.type(rightInput, '8');
         await user.type(hoursInput, '55.0');
 
-        // Warnings appear based on background-fetched cloud baseline
+        // Warnings appear without retrieving anything first
         expect(screen.getByText('Entered: 25, cloud: 15')).toBeInTheDocument();
         expect(screen.getByText('Entered: 55, cloud: 50')).toBeInTheDocument();
         expect(screen.queryByText(/cloud: 8/)).not.toBeInTheDocument();

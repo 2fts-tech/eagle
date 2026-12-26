@@ -2,13 +2,13 @@ import {render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {describe, expect, it, vi} from 'vitest';
 import {TraineeSelect} from './TraineeSelect.tsx';
-import type {OperatorRead} from '../../../core/types';
+import type {Person} from '../../../core/types';
 
 describe('TraineeSelect', () => {
-    const mockOperators: OperatorRead[] = [
-        { service_no: 'OFF-1001', name: 'Joe Bloggs', squadron_id: '123 VGS' },
-        { service_no: 'OFF-1002', name: 'Sarah Jenkins', squadron_id: '123 VGS' },
-        { service_no: 'CDT-3042', name: 'Emily Clack', squadron_id: '123 VGS' }
+    const mockCrew: Person[] = [
+        { service_no: 'OFF-1001', name: 'Joe Bloggs' },
+        { service_no: 'OFF-1002', name: 'Sarah Jenkins' },
+        { service_no: 'CDT-3042', name: 'Emily Clack' }
     ];
 
     it('renders the component with default Empty option', () => {
@@ -16,7 +16,7 @@ describe('TraineeSelect', () => {
             <TraineeSelect 
                 value=""
                 onChange={vi.fn()}
-                operators={mockOperators}
+                crew={mockCrew}
                 operatorSn="OFF-1001"
             />
         );
@@ -31,7 +31,7 @@ describe('TraineeSelect', () => {
             <TraineeSelect 
                 value=""
                 onChange={vi.fn()}
-                operators={mockOperators}
+                crew={mockCrew}
                 operatorSn="OFF-1001"
             />
         );
@@ -54,7 +54,7 @@ describe('TraineeSelect', () => {
             <TraineeSelect 
                 value=""
                 onChange={onChangeMock}
-                operators={mockOperators}
+                crew={mockCrew}
                 operatorSn="OFF-1001"
             />
         );
@@ -73,24 +73,9 @@ describe('TraineeSelect', () => {
             <TraineeSelect 
                 value=""
                 onChange={vi.fn()}
-                operators={mockOperators}
+                crew={mockCrew}
                 operatorSn="OFF-1001"
                 disabled={true}
-            />
-        );
-
-        const combobox = screen.getByRole('combobox');
-        expect(combobox).toHaveAttribute('aria-disabled', 'true');
-    });
-
-    it('is disabled when isFetching prop is true', () => {
-        render(
-            <TraineeSelect 
-                value=""
-                onChange={vi.fn()}
-                operators={mockOperators}
-                operatorSn="OFF-1001"
-                isFetching={true}
             />
         );
 

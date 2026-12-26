@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {getLaunches, postLaunchCorrections, postLaunchToDb, removeLaunchFromDb} from './launchClient';
+import {postLaunchCorrections, postLaunchToDb, removeLaunchFromDb} from './launchClient';
 import {apiFetch} from '../../../core/http/fetchClient';
 import type {LaunchCorrectionPayload, LaunchPayload, LaunchResponse} from '../types';
 
@@ -77,20 +77,10 @@ describe('launchClient', () => {
     it('removeLaunchFromDb sends DELETE request to /launches/:launchId', async () => {
         vi.mocked(apiFetch).mockResolvedValue(undefined);
 
-        await removeLaunchFromDb(42);
+        await removeLaunchFromDb('42');
 
         expect(apiFetch).toHaveBeenCalledWith('/launches/42', {
             method: 'DELETE',
         });
-    });
-
-    it('getLaunches sends GET request with winch_id and day query params', async () => {
-        const mockLaunches: LaunchResponse[] = [];
-        vi.mocked(apiFetch).mockResolvedValue(mockLaunches);
-
-        const result = await getLaunches(3, '2026-09-16');
-
-        expect(apiFetch).toHaveBeenCalledWith('/launches?winch_id=3&day=2026-09-16');
-        expect(result).toEqual(mockLaunches);
     });
 });

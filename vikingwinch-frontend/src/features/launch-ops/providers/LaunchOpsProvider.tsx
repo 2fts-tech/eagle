@@ -1,24 +1,30 @@
 import React, { useCallback, useMemo, useReducer, useRef, useState } from 'react';
-import type { DrumPosition } from '../../../core/types';
-import type { DerivedWinchState, LaunchPayload, LaunchRecord, LaunchResponse } from '../types';
-import { initialLaunchState, launchReducer } from '../state/launchReducer';
+import type { DrumLaunches, DrumPosition } from '../../../core/types';
+import type { DerivedWinchState, LaunchPayload } from '../types';
+import { launchReducer } from '../state/launchReducer';
 import { postLaunchToDb, removeLaunchFromDb } from '../api/launchClient';
-import { toLaunchRecord } from '../api/launchMapper';
+import { toLaunch } from '../api/launchMapper';
 import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { LaunchOpsContext } from '../hooks/useLaunchOps';
 
 export interface LaunchOpsProviderProps {
+    launches: DrumLaunches;
     children: React.ReactNode;
     activeLauncherSn?: string | null;
-    traineeSn?: string | null;
 }
 
 export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
+    launches,
     children,
     activeLauncherSn = null,
-    traineeSn: _traineeSn = null,
 }) => {
-    const [state, dispatch] = useReducer(launchReducer, initialLaunchState);
+    const [state, dispatch] = useReducer(launchReducer, launches);
+    const [loadedLaunches, setLoadedLaunches] = useState(launches);
+    // Replaced while rendering, not in an effect, so the old counts are never drawn.
+    if (launches !== loadedLaunches) {
+        setLoadedLaunches(launches);
+        dispatch({ type: 'REPLACE_LAUNCHES', payload: launches });
+    }
     const { winchId, operatorSn, squadronId } = useSessionIdentity();
     // The ref is the guard: it is set synchronously, so it catches taps that
     // land before React re-renders. The state mirrors it to disable the buttons.
@@ -31,14 +37,14 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
     }, []);
 
     const derived = useMemo<DerivedWinchState>(() => {
-        const leftTotal = state.leftHistory.length;
-        const rightTotal = state.rightHistory.length;
-        const leftLaunches = state.leftHistory.filter(r => !r.burn).length;
-        const rightLaunches = state.rightHistory.filter(r => !r.burn).length;
-        const leftLastRecord = state.leftHistory[leftTotal - 1];
-        const rightLastRecord = state.rightHistory[rightTotal - 1];
-        const leftLast = leftLastRecord?.timestamp ?? null;
-        const rightLast = rightLastRecord?.timestamp ?? null;
+        const leftTotal = state.left.length;
+        const rightTotal = state.right.length;
+        const leftLaunches = state.left.filter(launch => !launch.is_burn).length;
+        const rightLaunches = state.right.filter(launch => !launch.is_burn).length;
+        const leftLastRecord = state.left.at(-1);
+        const rightLastRecord = state.right.at(-1);
+        const leftLast = leftLastRecord?.launched_at ?? null;
+        const rightLast = rightLastRecord?.launched_at ?? null;
 
         let lastDrum: DrumPosition | null = null;
         if (leftLastRecord || rightLastRecord) {
@@ -65,8 +71,6 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
     }, [state]);
 
     const executeLaunch = useCallback(async (drum: DrumPosition, burn: boolean = false, traineeSnOverride?: string | null) => {
-        if (!winchId) throw new Error('Winch not selected');
-        if (!squadronId) throw new Error('Squadron not selected');
         const effectiveOperator = traineeSnOverride ?? activeLauncherSn ?? operatorSn;
         const payload: LaunchPayload = {
             squadron_id: squadronId,
@@ -79,8 +83,7 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
         setInFlight(drum, true);
         try {
             const response = await postLaunchToDb(payload);
-            const record = toLaunchRecord(response);
-            dispatch({ type: 'RECORD_LAUNCH', payload: { drum, record } });
+            dispatch({ type: 'RECORD_LAUNCH', payload: { drum, launch: toLaunch(response) } });
         } finally {
             setInFlight(drum, false);
         }
@@ -94,27 +97,13 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
         dispatch({ type: 'UNDO_LAUNCH', payload: { drum } });
     }, [derived]);
 
-    const hydrateHistory = useCallback((launches: LaunchResponse[]) => {
-        const left: LaunchRecord[] = [];
-        const right: LaunchRecord[] = [];
-        for (const item of launches) {
-            const record = toLaunchRecord(item);
-            if (item.drum === 'left') left.push(record);
-            else right.push(record);
-        }
-        dispatch({ type: 'HYDRATE_HISTORY', payload: { left, right } });
-    }, []);
-
     return (
         <LaunchOpsContext.Provider
             value={{
-                leftHistory: state.leftHistory,
-                rightHistory: state.rightHistory,
                 derived,
                 pendingDrums,
                 executeLaunch,
                 undoLaunch,
-                hydrateHistory,
             }}
         >
             {children}

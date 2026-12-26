@@ -1,5 +1,5 @@
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, time
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,11 +41,16 @@ class DayLogRepository:
         )
         return [row.to_entity(DayLog) for row in rows]
 
-    async def latest_hours(self, winch_id: int) -> float | None:
+    async def latest_hours_before(self, winch_id: int, day: date) -> float | None:
+        """The hours brought forward into `day`."""
         return await self._session.scalar(
             select(Day_Log.hours)
-            .where(Day_Log.winch_id == winch_id, Day_Log.hours.isnot(None))
-            .order_by(Day_Log.timestamp.desc())
+            .where(
+                Day_Log.winch_id == winch_id,
+                Day_Log.hours.isnot(None),
+                Day_Log.timestamp < datetime.combine(day, time.min),
+            )
+            .order_by(Day_Log.timestamp.desc(), Day_Log.id.desc())
             .limit(1)
         )
 

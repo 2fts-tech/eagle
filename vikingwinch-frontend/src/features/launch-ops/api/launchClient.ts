@@ -15,12 +15,8 @@ export const postLaunchCorrections = async (payload: LaunchCorrectionPayload): P
     });
 };
 
-export const removeLaunchFromDb = async (launchId: number): Promise<void> => {
+export const removeLaunchFromDb = async (launchId: string): Promise<void> => {
     return apiFetch<void>(`/launches/${launchId}`, {
         method: 'DELETE',
     });
-};
-
-export const getLaunches = async (winchId: number, day: string): Promise<LaunchResponse[]> => {
-    return apiFetch<LaunchResponse[]>(`/launches?winch_id=${winchId}&day=${day}`);
 };

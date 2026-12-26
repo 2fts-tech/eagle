@@ -1,24 +1,22 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import RemarksRepairsPanel from './RemarksRepairsPanel.tsx';
 import type { DrumLaunchStatus } from '../types';
 
-vi.mock('../../../core/http/operatorsClient.ts', () => ({getOperatorsForSquadron: vi.fn(() => new Promise(() => {}))}));
-
 describe('RemarksRepairsPanel', () => {
     const mockDerived: DrumLaunchStatus = {
-        leftLastRecord: { id: 1 },
-        rightLastRecord: { id: 2 },
+        leftLastRecord: {id: '1'},
+        rightLastRecord: {id: '2'},
     };
 
     it('renders Remarks and Repairs toggle buttons', () => {
-        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} crew={[]} />);
         expect(screen.getByRole('button', { name: /Remarks/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Repairs/i })).toBeInTheDocument();
     });
 
     it('toggles Remarks panel', () => {
-        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} crew={[]} />);
         
         // Starts with no panel showing
         expect(screen.getByPlaceholderText('Enter launch remarks...')).not.toBeVisible();
@@ -36,7 +34,7 @@ describe('RemarksRepairsPanel', () => {
     });
 
     it('toggles Repairs panel', () => {
-        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} squadronId="sqn1" />);
+        render(<RemarksRepairsPanel winchId={7} derived={mockDerived} crew={[]} />);
         
         expect(screen.getByText('Repair details')).not.toBeVisible();
 

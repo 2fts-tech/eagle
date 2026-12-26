@@ -1,55 +1,26 @@
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {Box, Button, ButtonBase, Paper, Stack, Typography} from '@mui/material';
-import {getOperatorsForSquadron} from '../../../core/http/operatorsClient.ts';
-import type {OperatorRead} from '../../../core/types';
+import type {Person} from '../../../core/types';
 import {TraineeSelect} from './TraineeSelect.tsx';
 import {elevatedPanel, getTabButtonStyles, glowingPrimaryButtonSx} from '../../../themes/styles.ts';
 
 type TraineeAssignmentPanelProps = {
     isLoading: boolean;
     recordSignOn: (traineeSn: string | null) => Promise<unknown>;
-    squadron?: string;
-    operatorSn?: string | null;
-    traineeSn?: string | null;
+    crew: Person[];
+    operatorSn: string;
+    trainee: Person | null;
 };
 
 export const TraineeAssignmentPanel: React.FC<TraineeAssignmentPanelProps> = ({
                                                                                   isLoading,
                                                                                   recordSignOn,
-                                                                                  squadron,
+                                                                                  crew,
                                                                                   operatorSn,
-                                                                                  traineeSn,
+                                                                                  trainee,
                                                                               }) => {
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [focusedTraineeId, setFocusedTraineeId] = useState<string>('');
-    const [operators, setOperators] = useState<OperatorRead[]>([]);
-    const [isFetching, setIsFetching] = useState(Boolean(squadron));
-    const [prevSquadron, setPrevSquadron] = useState(squadron);
-
-    if (squadron !== prevSquadron) {
-        setPrevSquadron(squadron);
-        if (squadron) {
-            setIsFetching(true);
-        }
-    }
-
-    useEffect(() => {
-        if (!squadron) return;
-        const controller = new AbortController();
-        getOperatorsForSquadron(squadron, controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) {
-                    setOperators(data);
-                }
-            })
-            .catch(console.error)
-            .finally(() => {
-                if (!controller.signal.aborted) {
-                    setIsFetching(false);
-                }
-            });
-        return () => controller.abort();
-    }, [squadron]);
 
     const handleConfirm = () => {
         const traineeValue = focusedTraineeId === '' ? null : focusedTraineeId;
@@ -61,12 +32,8 @@ export const TraineeAssignmentPanel: React.FC<TraineeAssignmentPanelProps> = ({
             .catch(console.error);
     };
 
-    const selectedTrainee = traineeSn !== null
-        ? operators.find(op => op.service_no === traineeSn)
-        : null;
-
-    const labelText = selectedTrainee
-        ? `Change trainee (${selectedTrainee.name})`
+    const labelText = trainee
+        ? `Change trainee (${trainee.name})`
         : '+ Add trainee';
 
     if (!isExpanded) {
@@ -96,9 +63,8 @@ export const TraineeAssignmentPanel: React.FC<TraineeAssignmentPanelProps> = ({
                 <TraineeSelect
                     value={focusedTraineeId}
                     onChange={setFocusedTraineeId}
-                    operators={operators}
+                    crew={crew}
                     operatorSn={operatorSn}
-                    isFetching={isFetching}
                 />
             </Box>
 

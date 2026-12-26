@@ -1,9 +1,7 @@
 import { createContext, useContext } from 'react';
 
 export interface TraineeOpsContextType {
-    traineeSn: string | null;
-    activeLauncherSn: string | null;
-    setTrainee: (traineeSn: string | null) => void;
+    activeLauncherSn: string;
     setActiveLauncher: (sn: string) => void;
 }
 

@@ -2,9 +2,7 @@ import {render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {TraineeAssignmentPanel} from './TraineeAssignmentPanel.tsx';
-import { getOperatorsForSquadron } from "../../../core/http/operatorsClient.ts";
-
-vi.mock("../../../core/http/operatorsClient.ts", () => ({ getOperatorsForSquadron: vi.fn() }));
+import {BLOGGS, JONES} from '../../../test/today';
 
 const mockRecordSignOn = vi.fn().mockResolvedValue({});
 
@@ -12,16 +10,13 @@ describe('TraineeAssignmentPanel', () => {
     const defaultProps = {
         isLoading: false,
         recordSignOn: mockRecordSignOn,
-        squadron: 'sqn1',
-        operatorSn: 'OP1'
+        crew: [JONES, BLOGGS],
+        operatorSn: 'OP1',
+        trainee: null,
     };
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getOperatorsForSquadron).mockResolvedValue([
-            { service_no: 'OP1', name: 'Geronimo Jones', squadron_id: 'sqn1' },
-            { service_no: 'OP2', name: 'Charlie Bloggs', squadron_id: 'sqn1' }
-        ]);
     });
 
     it('renders the collapsed state by default', () => {
@@ -29,6 +24,12 @@ describe('TraineeAssignmentPanel', () => {
 
         expect(screen.getByText('+ Add trainee')).toBeInTheDocument();
         expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    });
+
+    it('names the current trainee, even one who has left the squadron', () => {
+        render(<TraineeAssignmentPanel {...defaultProps} trainee={{service_no: 'GONE', name: 'GONE'}} />);
+
+        expect(screen.getByText('Change trainee (GONE)')).toBeInTheDocument();
     });
 
     it('expands the panel when the add trainee button is clicked', async () => {

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import datetime
 
 from core.clock import utc_now
 from core.errors import Forbidden
@@ -20,9 +20,6 @@ class DayLogService:
     async def create(self, principal: Principal, winch_id: int, payload: DayLogCreate) -> DayLog:
         return await self._tx.run(lambda repos: self._create(repos, principal, winch_id, payload))
 
-    async def list_for_day(self, principal: Principal, winch_id: int, day: date) -> list[DayLog]:
-        return await self._tx.run(lambda repos: self._list_for_day(repos, principal, winch_id, day))
-
     async def _create(self, repos: Repos, principal: Principal, winch_id: int, payload: DayLogCreate) -> DayLog:
         winch = await self._authz.winch(repos, principal, winch_id)
         operator = await self._authz.operator(repos, principal, payload.operator_sn)
@@ -31,7 +28,3 @@ class DayLogService:
         return await repos.day_logs.add(
             NewDayLog(**payload.model_dump(), winch_id=winch_id, timestamp=self._now())
         )
-
-    async def _list_for_day(self, repos: Repos, principal: Principal, winch_id: int, day: date) -> list[DayLog]:
-        await self._authz.winch(repos, principal, winch_id)
-        return await repos.day_logs.list_for_day(winch_id, day)

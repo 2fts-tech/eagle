@@ -38,9 +38,6 @@ class LaunchService:
     async def add_repair(self, principal: Principal, winch_id: int, launch_id: int, payload: RepairCreate) -> Launch:
         return await self._tx.run(lambda repos: self._add_repair(repos, principal, winch_id, launch_id, payload))
 
-    async def list_for_day(self, principal: Principal, winch_id: int, day: date) -> list[Launch]:
-        return await self._tx.run(lambda repos: self._list_for_day(repos, principal, winch_id, day))
-
     async def _create_launch(self, repos: Repos, principal: Principal, payload: LaunchCreate) -> Launch:
         winch = await self._authz.lock_winch(repos, principal, payload.winch_id)
         now = self._now()
@@ -137,7 +134,3 @@ class LaunchService:
         if launch is None or launch.winch_id != winch_id:
             raise NotFound("Launch not found")
         return launch
-
-    async def _list_for_day(self, repos: Repos, principal: Principal, winch_id: int, day: date) -> list[Launch]:
-        await self._authz.winch(repos, principal, winch_id)
-        return await repos.launches.list_for_day(winch_id, day)

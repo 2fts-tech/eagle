@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { postDayLogToDb, getDayLog } from './dayOpsClient';
+import { getToday, postDayLogToDb } from './dayOpsClient';
 import { apiFetch } from '../../../core/http/fetchClient';
 import type { DayLogPayload, DayLogResponse } from '../types';
 
@@ -40,13 +40,9 @@ describe('dayOpsClient', () => {
         expect(result).toEqual(mockResponse);
     });
 
-    it('getDayLog sends GET to /winch/:winchId/day_log?day=:day', async () => {
-        const mockLogs: DayLogResponse[] = [];
-        vi.mocked(apiFetch).mockResolvedValue(mockLogs);
+    it('getToday loads one winch, and leaves the day to the server', async () => {
+        await getToday(5);
 
-        const result = await getDayLog(5, '2026-09-16');
-
-        expect(apiFetch).toHaveBeenCalledWith('/winch/5/day_log?day=2026-09-16');
-        expect(result).toEqual(mockLogs);
+        expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/5/today');
     });
 });

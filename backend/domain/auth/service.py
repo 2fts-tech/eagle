@@ -68,10 +68,6 @@ class AuthorizationService:
             raise Forbidden("Operator is outside your authorized squadron")
         return operator
 
-    def require_squadron(self, principal: Principal, squadron_id: str) -> None:
-        if not principal.bypass_authorization and squadron_id != principal.squadron_id:
-            raise Forbidden("Squadron is not authorized")
-
     def require_admin(self, principal: Principal) -> None:
         listed = os.getenv("ADMIN_OPERATOR_SERVICE_NOS", "").split(",")
         admins = {service_no.strip() for service_no in listed if service_no.strip()}

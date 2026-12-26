@@ -75,19 +75,3 @@ async def test_create_refusals_run_in_order(principal, winch_id, changes, error,
     await assert_refused(day_logs.create(principal, winch_id, SIGN_ON.model_copy(update=changes)), error, message)
 
     repos.day_logs.add.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_reading_a_winch_the_caller_may_not_use_is_refused(day_logs):
-    await assert_refused(day_logs.list_for_day(CALLER, 99, DAY), NotFound, "Winch not found")
-    await assert_refused(day_logs.list_for_day(CALLER, 2, DAY), Forbidden, WINCH_REFUSED)
-
-
-@pytest.mark.asyncio
-async def test_list_for_day_returns_that_winchs_logs(repos, day_logs):
-    log = DayLog(id=1, squadron_id=SQN_A, winch_id=1, type="di", timestamp=None,
-                 operator_sn="OP-A", trainee=None, hours=None)
-    repos.day_logs.list_for_day.return_value = [log]
-
-    assert await day_logs.list_for_day(CALLER, 1, DAY) == [log]
-    repos.day_logs.list_for_day.assert_awaited_once_with(1, DAY)

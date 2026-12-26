@@ -1,10 +1,8 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
-from core.errors import Forbidden, NotFound
-from core.principal import Principal
+from core.errors import Forbidden
 from database.transaction import TransactionRunner
-from domain.auth.service import AuthorizationService
 from domain.operator.entities import NewOperator, Operator
 from domain.operator.identity import ClerkOperator
 from domain.repositories import Repos
@@ -18,7 +16,6 @@ class OperatorService:
     ):
         self._tx = tx
         self._fetch_clerk_operator = fetch_clerk_operator
-        self._authz = AuthorizationService()
 
     async def resolve(self, subject: str) -> Operator:
         """The operator for a Clerk user, as last saved here. Clerk is asked only about a new user."""
@@ -57,15 +54,3 @@ class OperatorService:
                 linked.service_no, name=profile.name, squadron_id=profile.squadron_id,
             )
         return updated
-
-    async def list_for_squadron(self, principal: Principal, squadron_id: str) -> list[Operator]:
-        self._authz.require_squadron(principal, squadron_id)
-        return await self._tx.run(lambda repos: self._list_for_squadron(repos, squadron_id))
-
-    async def _list_for_squadron(self, repos: Repos, squadron_id: str) -> list[Operator]:
-        if not await repos.squadrons.exists(squadron_id):
-            raise NotFound("Squadron not found")
-        operators = await repos.operators.list_for_squadron(squadron_id)
-        if not operators:
-            raise NotFound("Operators not found")
-        return operators

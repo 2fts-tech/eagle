@@ -14,7 +14,7 @@ export interface LaunchResponse {
     squadron_id: string;
     winch_id: number;
     drum: DrumPosition;
-    timestamp: string | null;
+    timestamp: string;
     operator_sn: string;
 }
 

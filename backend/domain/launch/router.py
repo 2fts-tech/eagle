@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends, status
 
 from auth import Principal, get_current_principal
@@ -68,14 +66,3 @@ async def add_repair(
     principal: Principal = Depends(get_current_principal),
 ):
     return LaunchView.of(await launches.add_repair(principal, winch_id, launch_id, payload))
-
-
-@router.get("/launches", response_model=list[LaunchRead])
-async def get_launches(
-    winch_id: int,
-    day: date,
-    launches: LaunchService = Depends(get_launch_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    """All launches for a winch on a given date (?winch_id=N&day=YYYY-MM-DD)."""
-    return await launches.list_for_day(principal, winch_id, day)

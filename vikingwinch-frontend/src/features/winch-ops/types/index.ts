@@ -1,7 +1,5 @@
 import type {Person} from '../../../core/types';
 
-export type TabView = 'loading' | 'inspection' | 'sign_on' | 'launch' | 'skylog';
-
 export interface ExportRepair {
     text: string;
     worker: Person;

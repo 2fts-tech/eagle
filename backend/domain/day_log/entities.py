@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 WinchStatus = Literal["default", "di_complete", "in_use", "day_finished"]
+Stage = Literal["inspection", "sign_on", "launch", "finished"]
 
 
 @dataclass(frozen=True)
@@ -47,3 +48,13 @@ class DayProgress:
         if self.inspection:
             return "di_complete"
         return "default"
+
+    def stage_for(self, operator_sn: str | None) -> Stage:
+        """The screen this operator should see. Anyone but the operator signed on has to sign on first."""
+        if self.finish:
+            return "finished"
+        if self.inspection is None:
+            return "inspection"
+        if self.sign_on is None or self.sign_on.operator_sn != operator_sn:
+            return "sign_on"
+        return "launch"

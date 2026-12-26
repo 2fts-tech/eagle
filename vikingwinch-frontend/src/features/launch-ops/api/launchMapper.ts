@@ -1,10 +1,12 @@
+import type {Launch} from '../../../core/types';
 import type {LaunchResponse} from '../types/api';
-import type {LaunchRecord} from '../types/domain';
 
-export const toLaunchRecord = (dto: LaunchResponse): LaunchRecord => ({
-    id: dto.launch_id,
-    launch_number: dto.launch_number,
-    timestamp: dto.timestamp,
-    burn: dto.launch_number === null,
-    operator_sn: dto.operator_sn,
+export const toLaunch = (dto: LaunchResponse): Launch => ({
+    id: String(dto.launch_id),
+    number: dto.launch_number,
+    is_burn: dto.launch_number === null,
+    launched_at: dto.timestamp,
+    driver_sn: dto.operator_sn,
+    remarks: [],
+    repairs: [],
 });

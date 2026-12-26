@@ -38,7 +38,6 @@ allowed_imports =
     domain.day_log.router -> domain.day_log.service
     domain.home.router -> domain.home.service
     domain.launch.router -> domain.launch.service
-    domain.operator.router -> domain.operator.service
     domain.reset.router -> domain.reset.service
     domain.winch.router -> domain.winch.service
 

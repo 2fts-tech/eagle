@@ -100,25 +100,21 @@ async def test_list_for_day_filters_out_other_winches(db_session):
 
 
 @pytest.mark.asyncio
-async def test_latest_hours_success(db_session):
+async def test_latest_hours_before_is_the_newest_reading_from_an_earlier_day(db_session):
     db_session.add_all([
-        make_day_log(winch_id=1, hours=100.0, timestamp=datetime(2026, 6, 6, 9, 15, 0)),
-        make_day_log(winch_id=1, hours=105.5, timestamp=datetime(2026, 6, 6, 10, 15, 0)),
-        make_day_log(winch_id=1, hours=None, timestamp=datetime(2026, 6, 6, 11, 15, 0)),
+        make_day_log(winch_id=1, hours=100.0, timestamp=datetime(2026, 6, 4, 9, 0, 0)),
+        make_day_log(winch_id=1, hours=105.5, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
+        make_day_log(winch_id=1, hours=106.5, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
+        make_day_log(winch_id=1, hours=None, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
+        make_day_log(winch_id=1, hours=110.0, timestamp=datetime(2026, 6, 6, 0, 0, 0)),
+        make_day_log(winch_id=2, hours=999.0, timestamp=datetime(2026, 6, 5, 10, 0, 0)),
     ])
     await db_session.commit()
-    result = await DayLogRepository(db_session).latest_hours(1)
-    assert result == 105.5
+    day_logs = DayLogRepository(db_session)
 
-
-@pytest.mark.asyncio
-async def test_latest_hours_returns_none_when_no_records(db_session):
-    db_session.add_all([
-        make_day_log(winch_id=2, hours=111.1, timestamp=datetime(2026, 6, 6, 9, 15, 0)),
-    ])
-    await db_session.commit()
-    result = await DayLogRepository(db_session).latest_hours(1)
-    assert result is None
+    assert await day_logs.latest_hours_before(1, date(2026, 6, 6)) == 106.5, "the later entry wins a tie"
+    assert await day_logs.latest_hours_before(1, date(2026, 6, 4)) is None
+    assert await day_logs.latest_hours_before(3, date(2026, 6, 6)) is None
 
 
 @pytest.mark.asyncio

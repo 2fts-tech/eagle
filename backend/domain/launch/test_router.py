@@ -407,7 +407,6 @@ async def test_create_launch_correction_atomic_rollback(db_session):
 @pytest.mark.asyncio
 async def test_create_launch_correction_same_day_bf_and_zero_day_launches(db_session):
     now = datetime.now(timezone.utc).isoformat()
-    today_str = datetime.now(timezone.utc).date().isoformat()
     await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn13')"))
     await db_session.execute(text("INSERT INTO winches (id, registration, squadron_id) VALUES (899, 'Winch 899', 'sqn13')"))
     await db_session.execute(text("INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualification_level) VALUES ('op13', 'oid13', 'Op13', 'sqn13', 'operator')"))
@@ -426,20 +425,12 @@ async def test_create_launch_correction_same_day_bf_and_zero_day_launches(db_ses
         response = await ac.post("/launches/corrections", json=payload)
         assert response.status_code == 201
 
-        # 2. Check bf_info for today reflects corrected numbers immediately
-        bf_resp = await ac.get(f"/winch/899/bf_info?day={today_str}")
-        assert bf_resp.status_code == 200
-        assert bf_resp.json()["left"] == 50
-        assert bf_resp.json()["right"] == 80
-        await db_session.commit()
+        # 2. Check today brings the corrected numbers forward, with no phantom launch on the drum buttons
+        today = (await ac.get("/winches/899/today")).json()
+        assert (today["brought_forward"]["left"], today["brought_forward"]["right"]) == (50, 80)
+        assert today["launches"] == {"left": [], "right": []}
 
-        # 3. Check today's launches are empty (no phantom launch on drum buttons!)
-        day_resp = await ac.get(f"/launches?winch_id=899&day={today_str}")
-        assert day_resp.status_code == 200
-        assert day_resp.json() == []
-        await db_session.commit()
-
-        # 4. Create first real launch of the day
+        # 3. Create first real launch of the day
         launch_payload = {
             "squadron_id": "sqn13",
             "winch_id": 899,
@@ -452,8 +443,7 @@ async def test_create_launch_correction_same_day_bf_and_zero_day_launches(db_ses
         assert l_resp.json()["launch_number"] == 51
         await db_session.commit()
 
-        # 5. Check today now has exactly 1 launch, and still brings forward 50/80
-        day_resp2 = await ac.get(f"/launches?winch_id=899&day={today_str}")
-        assert [launch["launch_number"] for launch in day_resp2.json()] == [51]
-        bf_resp2 = await ac.get(f"/winch/899/bf_info?day={today_str}")
-        assert (bf_resp2.json()["left"], bf_resp2.json()["right"]) == (50, 80)
+        # 4. Check today now has exactly 1 launch, and still brings forward 50/80
+        today = (await ac.get("/winches/899/today")).json()
+        assert [launch["number"] for launch in today["launches"]["left"]] == [51]
+        assert (today["brought_forward"]["left"], today["brought_forward"]["right"]) == (50, 80)

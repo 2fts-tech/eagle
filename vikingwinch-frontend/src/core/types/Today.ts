@@ -1,0 +1,51 @@
+import type {Person} from './Person';
+
+export type Stage = 'inspection' | 'sign_on' | 'launch' | 'finished';
+
+export interface Repair {
+    text: string;
+    worker_sn: string;
+    supervisor_sn: string;
+}
+
+export interface Launch {
+    id: string;
+    /** Burns have none. */
+    number: number | null;
+    is_burn: boolean;
+    launched_at: string;
+    driver_sn: string;
+    remarks: string[];
+    repairs: Repair[];
+}
+
+export interface DrumLaunches {
+    left: Launch[];
+    right: Launch[];
+}
+
+export interface BroughtForward {
+    left: number | null;
+    right: number | null;
+    hours: number | null;
+}
+
+export interface SignedOn {
+    operator: Person;
+    trainee: Person | null;
+}
+
+/** Everything a winch tab shows, and which screen to show it on. */
+export interface Today {
+    winch: { id: number; registration: string };
+    /** The server's day, in UTC. Not always the same as the phone's. */
+    day: string;
+    stage: Stage;
+    brought_forward: BroughtForward;
+    inspection_hours: number | null;
+    finish_hours: number | null;
+    cable_check_signed: boolean;
+    signed_on: SignedOn | null;
+    crew: Person[];
+    launches: DrumLaunches;
+}

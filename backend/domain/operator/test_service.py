@@ -1,11 +1,10 @@
-"""Signing in, and listing a squadron's operators. No database needed."""
+"""Signing in. No database needed."""
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from core.errors import Forbidden, NotFound, ServiceUnavailable
-from core.principal import Principal
+from core.errors import Forbidden, ServiceUnavailable
 from domain.operator.entities import NewOperator, Operator
 from domain.operator.identity import ClerkOperator
 from domain.operator.service import OperatorService
@@ -136,40 +135,3 @@ async def test_a_repeated_transaction_adds_the_same_operator(repos, tx, sign_in)
 
     assert await sign_in() == JANE
     assert [call.args for call in repos.operators.add.await_args_list] == [(NEW_JANE,), (NEW_JANE,)]
-
-
-# --- Listing operators ---
-
-CALLER = Principal(subject="user_1", squadron_id="A VGS", operator_sn="OP-1")
-
-
-@pytest.fixture
-def operators(tx):
-    return OperatorService(tx, fetch_clerk_operator=None)
-
-
-@pytest.mark.asyncio
-async def test_operators_are_listed_for_the_callers_squadron(repos, operators):
-    repos.squadrons.exists.return_value = True
-    repos.operators.list_for_squadron.return_value = [JANE]
-
-    assert await operators.list_for_squadron(CALLER, "A VGS") == [JANE]
-    repos.squadrons.exists.assert_awaited_once_with("A VGS")
-    repos.operators.list_for_squadron.assert_awaited_once_with("A VGS")
-
-
-@pytest.mark.asyncio
-async def test_listing_another_squadron_is_refused_before_looking(repos, operators):
-    with pytest.raises(Forbidden, match="^Squadron is not authorized$"):
-        await operators.list_for_squadron(CALLER, "B VGS")
-
-    repos.squadrons.exists.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("exists", "message"), [(False, "Squadron not found"), (True, "Operators not found")])
-async def test_listing_says_what_is_missing(exists, message, repos, operators):
-    repos.squadrons.exists.return_value = exists
-
-    with pytest.raises(NotFound, match=f"^{message}$"):
-        await operators.list_for_squadron(CALLER, "A VGS")

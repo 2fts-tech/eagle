@@ -1,4 +1,4 @@
-import type {OperatorRead} from './OperatorRead';
+import type {Person} from './Person';
 
 export type WinchStatus = 'default' | 'di_complete' | 'in_use' | 'day_finished';
 
@@ -9,6 +9,6 @@ export interface HomeWinch {
 }
 
 export interface Home {
-    operator: OperatorRead;
+    operator: Person & { squadron_id: string };
     winches: HomeWinch[];
 }

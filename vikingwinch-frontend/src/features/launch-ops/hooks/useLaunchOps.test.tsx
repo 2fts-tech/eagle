@@ -6,12 +6,13 @@ import {useLaunchOps} from './useLaunchOps';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
 import {postLaunchToDb, removeLaunchFromDb} from '../api/launchClient';
 import type {LaunchResponse} from '../types';
+import type {DrumLaunches} from '../../../core/types';
 import {deferred} from '../../../test/deferred';
+import {makeLaunch} from '../../../test/today';
 
 vi.mock('../api/launchClient', () => ({
     postLaunchToDb: vi.fn(),
     removeLaunchFromDb: vi.fn(),
-    getLaunches: vi.fn(),
 }));
 
 let opsContext: ReturnType<typeof useLaunchOps> | null = null;
@@ -41,15 +42,19 @@ const getOpsContext = (): ReturnType<typeof useLaunchOps> => {
     return opsContext;
 };
 
-const renderWithProviders = (winchId: number | null = 1, operatorSn: string = 'OP-1234') => {
+const NONE: DrumLaunches = {left: [], right: []};
+
+const withLaunches = (launches: DrumLaunches) => (
+    <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
+        <LaunchOpsProvider launches={launches} activeLauncherSn={null}>
+            <ConsumerComponent/>
+        </LaunchOpsProvider>
+    </SessionIdentityProvider>
+);
+
+const renderWithProviders = (launches: DrumLaunches = NONE) => {
     opsContext = null;
-    return render(
-        <SessionIdentityProvider squadronId="621 VGS" operatorSn={operatorSn} winchId={winchId}>
-            <LaunchOpsProvider traineeSn={null}>
-                <ConsumerComponent/>
-            </LaunchOpsProvider>
-        </SessionIdentityProvider>
-    );
+    return render(withLaunches(launches));
 };
 
 const launchResponse = (launchId: number, drum: 'left' | 'right'): LaunchResponse => ({
@@ -90,12 +95,6 @@ describe('useLaunchOps', () => {
         expect(getOpsContext().derived.rightLast).toBeNull();
     });
 
-    it('throws error in executeLaunch if winchId is null', async () => {
-        renderWithProviders(null);
-
-        await expect(getOpsContext().executeLaunch('left')).rejects.toThrow('Winch not selected');
-    });
-
     it('successfully executes a launch and updates history & derived values', async () => {
         const mockResponse: LaunchResponse = {
             launch_id: 10,
@@ -108,7 +107,7 @@ describe('useLaunchOps', () => {
         };
         vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
 
-        renderWithProviders(1, 'OP-1234');
+        renderWithProviders();
 
         await act(async () => {
             await getOpsContext().executeLaunch('left', false);
@@ -139,7 +138,7 @@ describe('useLaunchOps', () => {
         };
         vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
 
-        renderWithProviders(1, 'OP-1234');
+        renderWithProviders();
 
         await act(async () => {
             await getOpsContext().executeLaunch('right', true);
@@ -151,7 +150,7 @@ describe('useLaunchOps', () => {
     });
 
     it('throws error in undoLaunch when no launch exists for that drum', async () => {
-        renderWithProviders(1);
+        renderWithProviders();
 
         await expect(getOpsContext().undoLaunch('left')).rejects.toThrow('No launches to undo');
         await expect(getOpsContext().undoLaunch('right')).rejects.toThrow('No launches to undo');
@@ -179,7 +178,7 @@ describe('useLaunchOps', () => {
         vi.mocked(postLaunchToDb).mockResolvedValueOnce(leftResponse).mockResolvedValueOnce(rightResponse);
         vi.mocked(removeLaunchFromDb).mockResolvedValue(undefined);
 
-        renderWithProviders(1);
+        renderWithProviders();
 
         await act(async () => {
             await getOpsContext().executeLaunch('left', false);
@@ -191,116 +190,76 @@ describe('useLaunchOps', () => {
         await act(async () => {
             await getOpsContext().undoLaunch('right');
         });
-        expect(removeLaunchFromDb).toHaveBeenCalledWith(51);
+        expect(removeLaunchFromDb).toHaveBeenCalledWith('51');
         expect(screen.getByTestId('right-total')).toHaveTextContent('0');
 
         await act(async () => {
             await getOpsContext().undoLaunch('left');
         });
-        expect(removeLaunchFromDb).toHaveBeenCalledWith(50);
+        expect(removeLaunchFromDb).toHaveBeenCalledWith('50');
         expect(screen.getByTestId('left-total')).toHaveTextContent('0');
     });
 
-    it('hydrates history from backend records and calculates lastDrum by timestamp', () => {
-        renderWithProviders(1);
+    it.each([
+        ['left', {left: [makeLaunch('1')], right: []}],
+        ['right', {left: [], right: [makeLaunch('1')]}],
+        ['left', {
+            left: [makeLaunch('1', {launched_at: '2026-09-16T09:30:00Z'})],
+            right: [makeLaunch('2', {launched_at: '2026-09-16T09:10:00Z'})],
+        }],
+        ['right', {
+            left: [makeLaunch('1', {launched_at: '2026-09-16T09:00:00Z'})],
+            right: [makeLaunch('2', {launched_at: '2026-09-16T09:10:00Z'})],
+        }],
+    ])('finds that the last drum used was the %s', (drum, launches) => {
+        renderWithProviders(launches);
 
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-            {
-                launch_id: 2,
-                launch_number: 2,
-                timestamp: '2026-09-16T09:10:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-        ];
+        expect(screen.getByTestId('last-drum')).toHaveTextContent(drum);
+    });
 
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
+    it('shows the launches it is given, on the first render', () => {
+        const totals: string[] = [];
+        const Probe = () => {
+            totals.push(`${useLaunchOps().derived.leftTotal}`);
+            return null;
+        };
+        render(
+            <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
+                <LaunchOpsProvider launches={{left: [makeLaunch('1')], right: []}} activeLauncherSn={null}><Probe/></LaunchOpsProvider>
+            </SessionIdentityProvider>
+        );
+
+        expect(totals[0]).toBe('1');
+    });
+
+    it('keeps a launch it recorded until it is given new lists', async () => {
+        vi.mocked(postLaunchToDb).mockResolvedValue(launchResponse(10, 'left'));
+        const launches = {left: [makeLaunch('9')], right: []};
+        const {rerender} = renderWithProviders(launches);
+        await act(() => getOpsContext().executeLaunch('left'));
+
+        rerender(withLaunches(launches));
+        expect(screen.getByTestId('left-total')).toHaveTextContent('2');
+
+        rerender(withLaunches({left: [], right: [makeLaunch('11')]}));
+        expect(screen.getByTestId('left-total')).toHaveTextContent('0');
+        expect(screen.getByTestId('right-total')).toHaveTextContent('1');
+    });
+
+    it('counts a launch once when a reload lists it before its own reply arrives', async () => {
+        const reply = deferred<LaunchResponse>();
+        vi.mocked(postLaunchToDb).mockReturnValue(reply.promise);
+        const {rerender} = renderWithProviders();
+        let launching: Promise<void> = Promise.resolve();
+        act(() => { launching = getOpsContext().executeLaunch('left'); });
+
+        rerender(withLaunches({left: [makeLaunch('10')], right: []}));
+        await act(async () => {
+            reply.resolve(launchResponse(10, 'left'));
+            await launching;
         });
 
         expect(screen.getByTestId('left-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('right-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('right');
-    });
-
-    it('correctly calculates lastDrum when only left exists or only right exists', () => {
-        renderWithProviders(1);
-
-        const leftOnly: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(leftOnly);
-        });
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
-
-        const rightOnly: LaunchResponse[] = [
-            {
-                launch_id: 2,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(rightOnly);
-        });
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('right');
-    });
-
-    it('correctly calculates lastDrum when left is newer than right', () => {
-        renderWithProviders(1);
-
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:30:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-            {
-                launch_id: 2,
-                launch_number: 2,
-                timestamp: '2026-09-16T09:10:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
-        });
-
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
     });
 
     it('sends one request per drum while a launch on that drum is pending', async () => {

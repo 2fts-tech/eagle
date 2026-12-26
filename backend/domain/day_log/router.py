@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends, status
 
 from auth import Principal, get_current_principal
@@ -18,13 +16,3 @@ async def create_day_log(
     principal: Principal = Depends(get_current_principal),
 ):
     return await day_logs.create(principal, winch_id, payload)
-
-
-@router.get("/day_log", response_model=list[DayLogRead])
-async def get_day_log(
-    winch_id: int,
-    day: date,
-    day_logs: DayLogService = Depends(get_day_log_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await day_logs.list_for_day(principal, winch_id, day)
