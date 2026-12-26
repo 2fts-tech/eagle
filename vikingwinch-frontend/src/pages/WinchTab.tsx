@@ -97,8 +97,9 @@ const StageScreen = ({today}: { today: Today }) => {
 
 const LaunchDay = ({today}: { today: Today }) => {
     const {activeLauncherSn} = useTraineeOps();
+    const {handleFailure} = useDayOps();
     return (
-        <LaunchOpsProvider launches={today.launches} activeLauncherSn={activeLauncherSn}>
+        <LaunchOpsProvider launches={today.launches} activeLauncherSn={activeLauncherSn} onFailure={handleFailure}>
             <StageScreen today={today}/>
         </LaunchOpsProvider>
     );
@@ -130,7 +131,7 @@ const ActionError = () => {
     const {actionError, clearActionError} = useDayOps();
     return actionError && (
         <Snackbar open>
-            <Alert severity="error" onClose={clearActionError}>{actionError}</Alert>
+            <Alert severity="error" variant="filled" onClose={clearActionError}>{actionError}</Alert>
         </Snackbar>
     );
 };

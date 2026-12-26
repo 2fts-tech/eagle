@@ -13,17 +13,11 @@ async def test_create_launch_rollback(db_session):
     await db_session.execute(text("INSERT INTO day_log (id, squadron_id, winch_id, type, timestamp, operator_sn) VALUES (600, 'sqn3', 888, 'cable_check', CURRENT_TIMESTAMP, '12345')"))
     await db_session.commit()
 
-    payload = {
-        "squadron_id": "sqn3",
-        "winch_id": 888,
-        "operator_sn": "12345",
-        "drum": "left",
-        "is_burn": False
-    }
+    payload = {"drum": "left", "is_burn": False, "driver_sn": "12345"}
 
     with patch('domain.launch.repository.LaunchRepository.add', autospec=True, side_effect=Exception("Simulated DB Error")):
         async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-            response = await ac.post("/launches", json=payload)
+            response = await ac.post("/winches/888/launches", json=payload)
             assert response.status_code == 500
     
     result = await db_session.execute(text("SELECT COUNT(*) FROM launches WHERE winch_id = 888"))
@@ -38,16 +32,10 @@ async def test_create_launch_success(db_session):
     await db_session.execute(text("INSERT INTO day_log (id, squadron_id, winch_id, type, timestamp, operator_sn) VALUES (601, 'sqn4', 889, 'cable_check', CURRENT_TIMESTAMP, '123456')"))
     await db_session.commit()
 
-    payload = {
-        "squadron_id": "sqn4",
-        "winch_id": 889,
-        "operator_sn": "123456",
-        "drum": "left",
-        "is_burn": False
-    }
+    payload = {"drum": "left", "is_burn": False, "driver_sn": "123456"}
 
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches", json=payload)
+        response = await ac.post("/winches/889/launches", json=payload)
         assert response.status_code == 201
     
     result = await db_session.execute(text("SELECT COUNT(*) FROM launches WHERE winch_id = 889"))
@@ -61,16 +49,10 @@ async def test_create_launch_requires_cable_check(db_session):
     await db_session.execute(text("INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualification_level) VALUES ('123457', 'oid_no_check', 'Op No Check', 'sqn4_no_check', 'operator')"))
     await db_session.commit()
 
-    payload = {
-        "squadron_id": "sqn4_no_check",
-        "winch_id": 893,
-        "operator_sn": "123457",
-        "drum": "left",
-        "is_burn": False
-    }
+    payload = {"drum": "left", "is_burn": False, "driver_sn": "123457"}
 
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches", json=payload)
+        response = await ac.post("/winches/893/launches", json=payload)
 
     assert response.status_code == 400
     assert response.json()["detail"] == "A cable check must be signed before launches can be recorded."
@@ -89,16 +71,10 @@ async def test_create_launch_rejected_after_finish_day(db_session):
     await db_session.execute(text(f"INSERT INTO day_log (id, squadron_id, winch_id, type, timestamp, operator_sn) VALUES (509, 'sqn_finish_launch', 900, 'finish_day', '{now}', 'op_finish_launch')"))
     await db_session.commit()
 
-    payload = {
-        "squadron_id": "sqn_finish_launch",
-        "winch_id": 900,
-        "operator_sn": "op_finish_launch",
-        "drum": "left",
-        "is_burn": False,
-    }
+    payload = {"drum": "left", "is_burn": False, "driver_sn": "op_finish_launch"}
 
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches", json=payload)
+        response = await ac.post("/winches/900/launches", json=payload)
 
     assert response.status_code == 400
     assert response.json()["detail"] == "The day has already been finished; no further launches can be recorded."
@@ -118,31 +94,9 @@ async def test_create_launch_finish_day_from_different_day_does_not_block(db_ses
     await db_session.execute(text(f"INSERT INTO day_log (id, squadron_id, winch_id, type, timestamp, operator_sn) VALUES (511, 'sqn_old_finish_launch', 901, 'cable_check', '{current_day}', 'op_old_finish_launch')"))
     await db_session.commit()
 
-    payload = {
-        "squadron_id": "sqn_old_finish_launch",
-        "winch_id": 901,
-        "operator_sn": "op_old_finish_launch",
-        "drum": "left",
-        "is_burn": False,
-    }
+    payload = {"drum": "left", "is_burn": False, "driver_sn": "op_old_finish_launch"}
 
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches", json=payload)
+        response = await ac.post("/winches/901/launches", json=payload)
 
     assert response.status_code == 201
-
-
-@pytest.mark.asyncio
-async def test_delete_launch_success(db_session):
-    await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn5')"))
-    await db_session.execute(text("INSERT INTO winches (id, registration, squadron_id) VALUES (890, 'Winch 890', 'sqn5')"))
-    await db_session.execute(text("INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualification_level) VALUES ('op3', 'oid3', 'Op3', 'sqn5', 'operator')"))
-    await db_session.execute(text("INSERT INTO launches (launch_id, squadron_id, winch_id, drum, launch_number, timestamp, operator_sn) VALUES (99, 'sqn5', 890, 'left', 1, '2023-01-01', 'op3')"))
-    await db_session.commit()
-
-    async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.delete("/launches/99")
-        assert response.status_code == 204
-    
-    result = await db_session.execute(text("SELECT COUNT(*) FROM launches WHERE launch_id = 99"))
-    assert result.scalar() == 0

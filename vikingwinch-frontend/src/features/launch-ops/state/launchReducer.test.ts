@@ -19,9 +19,10 @@ describe('launchReducer', () => {
         expect(launchReducer(STATE, {type: 'RECORD_LAUNCH', payload: {drum: 'left', launch: makeLaunch('1')}})).toBe(STATE);
     });
 
-    it('takes the last launch off its own drum', () => {
-        expect(launchReducer(STATE, {type: 'UNDO_LAUNCH', payload: {drum: 'left'}})).toEqual({left: [one], right: [three]});
-        expect(launchReducer(STATE, {type: 'UNDO_LAUNCH', payload: {drum: 'right'}})).toEqual({left: [one, two], right: []});
+    it('takes the undone launch off its own drum, unless it has already gone', () => {
+        expect(launchReducer(STATE, {type: 'UNDO_LAUNCH', payload: {drum: 'left', launchId: '2'}})).toEqual({left: [one], right: [three]});
+        expect(launchReducer(STATE, {type: 'UNDO_LAUNCH', payload: {drum: 'right', launchId: '3'}})).toEqual({left: [one, two], right: []});
+        expect(launchReducer(STATE, {type: 'UNDO_LAUNCH', payload: {drum: 'left', launchId: '9'}})).toEqual(STATE);
     });
 
     it('replaces both drums with the lists from the server', () => {

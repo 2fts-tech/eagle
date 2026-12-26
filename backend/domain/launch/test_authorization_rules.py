@@ -32,22 +32,21 @@ WINCH_NOT_FOUND = "Winch not found"
 WINCH_REFUSED = "Operator is not authorized for this winch"
 OPERATOR_NOT_FOUND = "Operator not found"
 OPERATOR_REFUSED = "Operator does not match the authenticated user"
-LAUNCH_MISMATCH = "Launch squadron and operator must match the authorized winch"
 
 ALLOWED = ("OP-A", SQN_A)
 
-# (caller's operator number, caller's squadron), changes to a valid payload, status, message
-SHARED_REFUSALS = [
-    pytest.param(ALLOWED, {"winch_id": 999}, 404, WINCH_NOT_FOUND, id="winch-missing"),
-    pytest.param(("GHOST", SQN_A), {"operator_sn": "GHOST"}, 403, WINCH_REFUSED, id="caller-has-no-operator"),
-    pytest.param(("OP-B", SQN_A), {"operator_sn": "OP-B"}, 403, WINCH_REFUSED, id="caller-operator-in-other-squadron"),
-    pytest.param(("OP-A", SQN_B), {}, 403, WINCH_REFUSED, id="caller-signed-in-to-other-squadron"),
-    pytest.param(ALLOWED, {"operator_sn": "GHOST"}, 404, OPERATOR_NOT_FOUND, id="operator-missing"),
-    pytest.param(ALLOWED, {"operator_sn": "OP-A2"}, 403, OPERATOR_REFUSED, id="operator-is-not-the-caller"),
-    pytest.param(ALLOWED, {"operator_sn": "OP-B"}, 403, OPERATOR_REFUSED, id="operator-in-other-squadron"),
+# (caller's operator number, caller's squadron), winch, driver, status, message
+REFUSALS = [
+    pytest.param(ALLOWED, 999, "OP-A", 404, WINCH_NOT_FOUND, id="winch-missing"),
+    pytest.param(("GHOST", SQN_A), WINCH, "GHOST", 403, WINCH_REFUSED, id="caller-has-no-operator"),
+    pytest.param(("OP-B", SQN_A), WINCH, "OP-B", 403, WINCH_REFUSED, id="caller-operator-in-other-squadron"),
+    pytest.param(("OP-A", SQN_B), WINCH, "OP-A", 403, WINCH_REFUSED, id="caller-signed-in-to-other-squadron"),
+    pytest.param(ALLOWED, WINCH, "GHOST", 404, OPERATOR_NOT_FOUND, id="driver-missing"),
+    pytest.param(ALLOWED, WINCH, "OP-A2", 403, OPERATOR_REFUSED, id="driver-is-not-the-caller"),
+    pytest.param(ALLOWED, WINCH, "OP-B", 403, OPERATOR_REFUSED, id="driver-in-other-squadron"),
 ]
 
-LAUNCH = {"squadron_id": SQN_A, "winch_id": WINCH, "operator_sn": "OP-A", "drum": "left"}
+LAUNCH = {"drum": "left", "driver_sn": "OP-A"}
 
 
 @pytest_asyncio.fixture
@@ -89,21 +88,18 @@ async def _launch_count(db_session) -> int:
 async def test_permitted_caller_is_recorded(world):
     _sign_in(*ALLOWED)
 
-    response = await _request("POST", "/launches", json=LAUNCH)
+    response = await _request("POST", f"/winches/{WINCH}/launches", json=LAUNCH)
 
     assert response.status_code == 201, response.text
     assert await _launch_count(world) == 2
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("caller", "changes", "status", "detail"), [
-    *SHARED_REFUSALS,
-    pytest.param(ALLOWED, {"squadron_id": SQN_B}, 403, LAUNCH_MISMATCH, id="payload-names-other-squadron"),
-])
-async def test_launch_is_refused(caller, changes, status, detail, world):
+@pytest.mark.parametrize(("caller", "winch", "driver", "status", "detail"), REFUSALS)
+async def test_launch_is_refused(caller, winch, driver, status, detail, world):
     _sign_in(*caller)
 
-    response = await _request("POST", "/launches", json={**LAUNCH, **changes})
+    response = await _request("POST", f"/winches/{winch}/launches", json={**LAUNCH, "driver_sn": driver})
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
     assert await _launch_count(world) == 1
@@ -113,23 +109,23 @@ async def test_launch_is_refused(caller, changes, status, detail, world):
 async def test_permitted_caller_can_delete(world):
     _sign_in(*ALLOWED)
 
-    response = await _request("DELETE", f"/launches/{LAUNCH_ID}")
+    response = await _request("DELETE", f"/winches/{WINCH}/launches/{LAUNCH_ID}")
 
     assert response.status_code == 204
     assert await _launch_count(world) == 0
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("caller", "launch_id", "status", "detail"), [
-    pytest.param(ALLOWED, 9999, 404, "Launch not found", id="launch-missing"),
-    pytest.param(("GHOST", SQN_A), LAUNCH_ID, 403, WINCH_REFUSED, id="caller-has-no-operator"),
-    pytest.param(("OP-B", SQN_A), LAUNCH_ID, 403, WINCH_REFUSED, id="caller-operator-in-other-squadron"),
-    pytest.param(("OP-A", SQN_B), LAUNCH_ID, 403, WINCH_REFUSED, id="caller-signed-in-to-other-squadron"),
+@pytest.mark.parametrize(("caller", "winch", "status", "detail"), [
+    pytest.param(ALLOWED, 999, 404, WINCH_NOT_FOUND, id="winch-missing"),
+    pytest.param(("GHOST", SQN_A), WINCH, 403, WINCH_REFUSED, id="caller-has-no-operator"),
+    pytest.param(("OP-B", SQN_A), WINCH, 403, WINCH_REFUSED, id="caller-operator-in-other-squadron"),
+    pytest.param(("OP-A", SQN_B), WINCH, 403, WINCH_REFUSED, id="caller-signed-in-to-other-squadron"),
 ])
-async def test_delete_is_refused(caller, launch_id, status, detail, world):
+async def test_delete_is_refused(caller, winch, status, detail, world):
     _sign_in(*caller)
 
-    response = await _request("DELETE", f"/launches/{launch_id}")
+    response = await _request("DELETE", f"/winches/{winch}/launches/{LAUNCH_ID}")
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
     assert await _launch_count(world) == 1

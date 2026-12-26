@@ -33,7 +33,7 @@ class LaunchRepository:
     async def last_number(self, winch_id: int, drum: Drum) -> int | None:
         """The number on the drum's newest launch, which a correction can make lower than an older one.
 
-        Burns have no number, so they are skipped. The row is locked, so this waits for an undo in progress.
+        Burns have no number, so they are skipped.
         """
         return await self._session.scalar(
             select(model.Launch.launch_number)
@@ -44,7 +44,6 @@ class LaunchRepository:
             )
             .order_by(model.Launch.launch_id.desc())
             .limit(1)
-            .with_for_update()
         )
 
     async def last_number_before(self, winch_id: int, drum: Drum, day: date) -> int | None:

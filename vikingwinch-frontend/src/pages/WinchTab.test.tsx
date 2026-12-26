@@ -2,7 +2,7 @@ import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
-import {postLaunchToDb} from '../features/launch-ops/api/launchClient.ts';
+import {postLaunchToDb, removeLaunchFromDb} from '../features/launch-ops/api/launchClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
 import type {Stage, Today} from '../core/types';
@@ -114,7 +114,7 @@ describe('WinchTab', () => {
 
         await press('Sign DI');
 
-        expect(screen.getByRole('alert')).toHaveTextContent('The server could not be reached. Please try again.');
+        expect(screen.getByRole('alert')).toHaveTextContent('The server could not be reached, so this may not have been saved.');
         expect(screen.getByPlaceholderText('e.g. 12')).toHaveValue(15);
         expect(screen.getByRole('button', {name: 'Sign DI'})).toBeEnabled();
         expect(getToday).toHaveBeenCalledOnce();
@@ -177,6 +177,44 @@ describe('WinchTab', () => {
         expect(screen.getByRole('button', {name: /Right Drum/})).toHaveTextContent('1 launches');
     });
 
+    it('shows why a launch was refused, and the launches there really are', async () => {
+        await openTab(makeToday());
+        vi.mocked(postLaunchToDb).mockRejectedValue(new ApiError(403, 'Another operator has signed on to this winch'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({
+            stage: 'sign_on', signed_on: {operator: BLOGGS, trainee: null},
+        }));
+
+        await press(/Left Drum/);
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Another operator has signed on to this winch');
+        expectScreen('sign_on');
+    });
+
+    it('asks for an inspection when a launch is refused after midnight', async () => {
+        await openTab(makeToday());
+        vi.mocked(postLaunchToDb).mockRejectedValue(
+            new ApiError(400, 'A cable check must be signed before launches can be recorded.'),
+        );
+        vi.mocked(getToday).mockResolvedValue(makeToday({stage: 'inspection', day: '2026-09-17', signed_on: null}));
+
+        await press(/Burn Right/);
+
+        expect(screen.getByRole('alert')).toHaveTextContent('A cable check must be signed before launches can be recorded.');
+        expectScreen('inspection');
+    });
+
+    it('shows what another phone recorded when an undo is refused', async () => {
+        await openTab(makeToday({launches: {left: [makeLaunch('1')], right: []}}));
+        vi.mocked(removeLaunchFromDb).mockRejectedValue(new ApiError(409, 'Only the latest launch can be undone.'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({launches: {left: [makeLaunch('1'), makeLaunch('2')], right: []}}));
+
+        await press('− Undo Left');
+
+        expect(removeLaunchFromDb).toHaveBeenCalledExactlyOnceWith(1, '1');
+        expect(screen.getByRole('alert')).toHaveTextContent('Only the latest launch can be undone.');
+        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('2 launches');
+    });
+
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
         await openTab(makeToday({inspection_hours: 50}));
         const hours = screen.getByPlaceholderText('e.g. 126.2');
@@ -214,7 +252,7 @@ describe('WinchTab', () => {
         vi.mocked(postLaunchToDb).mockReturnValue(new Promise(() => {}));
         await press(/Left Drum/);
 
-        expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({operator_sn: 'OP2'}));
+        expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP2'});
     });
 
     it('changes the trainee, and shows the service number of one who has left', async () => {

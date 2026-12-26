@@ -4,7 +4,7 @@ export type LaunchState = DrumLaunches;
 
 export type LaunchAction =
     | { type: 'RECORD_LAUNCH'; payload: { drum: DrumPosition; launch: Launch } }
-    | { type: 'UNDO_LAUNCH'; payload: { drum: DrumPosition } }
+    | { type: 'UNDO_LAUNCH'; payload: { drum: DrumPosition; launchId: string } }
     | { type: 'REPLACE_LAUNCHES'; payload: DrumLaunches };
 
 export interface DerivedWinchState {

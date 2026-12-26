@@ -135,7 +135,7 @@ describe('useDayOps', () => {
         await act(async () => { expect(await day.current.finishDay(120)).toBe(false); });
 
         expect(day.current).toMatchObject({
-            today: MORNING, isSaving: false, actionError: 'The server could not be reached. Please try again.',
+            today: MORNING, isSaving: false, actionError: 'The server could not be reached, so this may not have been saved.',
         });
         expect(getToday).toHaveBeenCalledOnce();
     });
@@ -152,6 +152,18 @@ describe('useDayOps', () => {
         vi.mocked(postFinish).mockReturnValue(new Promise(() => {}));
         act(() => { void day.current.finishDay(120); });
         expect(day.current.actionError).toBeNull();
+    });
+
+    it.each([
+        ['a refusal', new ApiError(409, 'Too late'), 'Too late', NOON],
+        ['a lost connection', new TypeError('Failed to fetch'), 'The server could not be reached, so this may not have been saved.', MORNING],
+    ])('deals with %s of a launch in the same way', async (_name, error, message, today) => {
+        const day = await renderDay();
+        vi.mocked(getToday).mockResolvedValue(NOON);
+
+        await act(() => day.current.handleFailure(error));
+
+        expect(day.current).toMatchObject({actionError: message, today});
     });
 
     it('ignores a second tap while the first is being sent', async () => {

@@ -1,8 +1,8 @@
 import os
-from datetime import date
 
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
+from domain.day_log.entities import DayLog
 from domain.operator.entities import Operator
 from domain.repositories import Repos
 from domain.winch.entities import Winch
@@ -39,11 +39,11 @@ class AuthorizationService:
         return self._check_squadron(principal, operator)
 
     async def launch_operator(
-        self, repos: Repos, principal: Principal, operator_sn: str, winch_id: int, day: date
+        self, repos: Repos, principal: Principal, operator_sn: str, sign_on: DayLog | None
     ) -> Operator:
         """Check the operator a launch is recorded under.
 
-        The latest sign-on to the winch on `day` decides: only the operator who
+        `sign_on` is the latest one to the winch today, and it decides: only the operator who
         made it may record launches, under their own number or that sign-on's
         trainee. Anyone it replaced, operator or trainee, is refused. Before
         anyone signs on, the signed-in operator may record under their own
@@ -51,7 +51,6 @@ class AuthorizationService:
         """
         if principal.bypass_authorization:
             return await self.operator(repos, principal, operator_sn)
-        sign_on = await repos.day_logs.current_sign_on(winch_id, day)
         if sign_on is not None and sign_on.operator_sn != principal.operator_sn:
             raise Forbidden("Another operator has signed on to this winch")
         if operator_sn == principal.operator_sn:

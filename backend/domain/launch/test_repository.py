@@ -2,8 +2,7 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
 
 import pytest
-from sqlalchemy import event, select, text
-from sqlalchemy.dialects import mysql
+from sqlalchemy import select, text
 
 from domain.launch import entities
 from domain.launch.model import Launch
@@ -107,18 +106,6 @@ async def test_last_number_is_from_the_newest_launch_with_a_number(db_session):
     assert await launches.last_number(1, "left") == 20
     assert await launches.last_number(1, "right") == 7
     assert await launches.last_number(3, "left") is None
-
-
-@pytest.mark.asyncio
-async def test_last_number_waits_for_an_undo_in_progress(db_session):
-    # SQLite ignores row locks, so look at the query as MySQL would get it.
-    queries = []
-    event.listen(db_session.sync_session, "do_orm_execute",
-                 lambda state: queries.append(str(state.statement.compile(dialect=mysql.dialect()))))
-
-    await LaunchRepository(db_session).last_number(1, "left")
-
-    assert [query.endswith("FOR UPDATE") for query in queries] == [True]
 
 
 @pytest.mark.asyncio

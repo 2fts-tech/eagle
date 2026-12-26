@@ -1,54 +1,30 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {postLaunchToDb, removeLaunchFromDb} from './launchClient';
 import {apiFetch} from '../../../core/http/fetchClient';
-import type {LaunchPayload, LaunchResponse} from '../types';
+import {makeLaunch} from '../../../test/today';
 
-vi.mock('../../../core/http/fetchClient', () => ({
-    apiFetch: vi.fn(),
-}));
+vi.mock('../../../core/http/fetchClient', () => ({apiFetch: vi.fn()}));
 
 describe('launchClient', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('postLaunchToDb sends POST request to /launches with payload', async () => {
-        const payload: LaunchPayload = {
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            drum: 'left',
-            operator_sn: 'OP-1234',
-            is_burn: false,
-        };
+    it('records a launch under its winch and returns it', async () => {
+        const launch = makeLaunch('101');
+        vi.mocked(apiFetch).mockResolvedValue(launch);
 
-        const mockResponse: LaunchResponse = {
-            launch_id: 101,
-            launch_number: 1,
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            drum: 'left',
-            timestamp: '2026-09-16T10:00:00Z',
-            operator_sn: 'OP-1234',
-        };
+        expect(await postLaunchToDb(5, {drum: 'left', is_burn: false, driver_sn: 'OP2'})).toBe(launch);
 
-        vi.mocked(apiFetch).mockResolvedValue(mockResponse);
-
-        const result = await postLaunchToDb(payload);
-
-        expect(apiFetch).toHaveBeenCalledWith('/launches', {
+        expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/5/launches', {
             method: 'POST',
-            body: JSON.stringify(payload),
+            body: '{"drum":"left","is_burn":false,"driver_sn":"OP2"}',
         });
-        expect(result).toEqual(mockResponse);
     });
 
-    it('removeLaunchFromDb sends DELETE request to /launches/:launchId', async () => {
-        vi.mocked(apiFetch).mockResolvedValue(undefined);
+    it('removes a launch from its winch', async () => {
+        await removeLaunchFromDb(5, '42');
 
-        await removeLaunchFromDb('42');
-
-        expect(apiFetch).toHaveBeenCalledWith('/launches/42', {
-            method: 'DELETE',
-        });
+        expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/5/launches/42', {method: 'DELETE'});
     });
 });

@@ -11,6 +11,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
@@ -99,9 +100,7 @@ async def open_today(db_session) -> None:
 
 
 async def record_launch(**overrides) -> httpx.Response:
-    return await call("POST", "/launches", json={
-        "squadron_id": SQN_A, "winch_id": 1, "operator_sn": "OP-A", "drum": "left", **overrides,
-    })
+    return await call("POST", "/winches/1/launches", json={"drum": "left", "is_burn": False, "driver_sn": "OP-A", **overrides})
 
 
 async def count(db_session, model) -> int:
@@ -121,6 +120,8 @@ WINCH_ENDPOINTS = [
     ("POST", "/winches/{winch}/sign-on", {"trainee_sn": None}),
     ("POST", "/winches/{winch}/cable-check", None),
     ("POST", "/winches/{winch}/finish", {"hours": 320.5}),
+    ("POST", "/winches/{winch}/launches", {"drum": "left", "is_burn": False, "driver_sn": "OP-A"}),
+    ("DELETE", "/winches/{winch}/launches/1", None),
     ("POST", "/winches/{winch}/launches/1/remarks", REMARK),
     ("POST", "/winches/{winch}/launches/1/repairs", REPAIR),
 ]
@@ -351,8 +352,8 @@ async def test_no_inspection_is_saved_if_a_correction_fails(world):
 async def test_launch_numbers_run_in_order_for_each_drum(world):
     await open_today(world)
 
-    left = [(await record_launch()).json()["launch_number"] for _ in range(5)]
-    right = (await record_launch(drum="right")).json()["launch_number"]
+    left = [(await record_launch()).json()["number"] for _ in range(5)]
+    right = (await record_launch(drum="right")).json()["number"]
 
     assert left == [1, 2, 3, 4, 5]
     assert right == 1
@@ -362,7 +363,7 @@ async def test_launch_numbers_run_in_order_for_each_drum(world):
 async def test_burn_has_no_number_and_uses_none_up(world):
     await open_today(world)
 
-    numbers = [(await record_launch(is_burn=burn)).json()["launch_number"] for burn in (False, True, True, False)]
+    numbers = [(await record_launch(is_burn=burn)).json()["number"] for burn in (False, True, True, False)]
 
     assert numbers == [1, None, None, 2]
 
@@ -375,7 +376,7 @@ async def test_next_launch_follows_a_correction_up_or_down(corrected, world):
     await take("inspection", {**INSPECTION, "left": corrected})
     await take("cable-check")
 
-    assert (await record_launch()).json()["launch_number"] == corrected + 1
+    assert (await record_launch()).json()["number"] == corrected + 1
 
 
 @pytest.mark.asyncio
@@ -383,8 +384,76 @@ async def test_launch_under_a_trainee_from_another_squadron_is_refused(world):
     await open_today(world)
     await seed_log(world, 1, trainee="OP-B", timestamp=datetime.now(timezone.utc))
 
-    assert_refused(await record_launch(operator_sn="OP-B"), 403, "Operator is outside your authorized squadron")
+    assert_refused(await record_launch(driver_sn="OP-B"), 403, "Operator is outside your authorized squadron")
     assert await count(world, Launch) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_new_launch_looks_the_same_as_when_the_day_is_read_again(world):
+    await open_today(world)
+    await seed_log(world, 1, trainee="OP-A2", timestamp=datetime.now(timezone.utc))
+
+    recorded = await record_launch(driver_sn="OP-A2")
+
+    launch = recorded.json()
+    assert recorded.status_code == 201
+    assert launch == {"id": launch["id"], "number": 1, "is_burn": False, "launched_at": launch["launched_at"],
+                      "driver_sn": "OP-A2", "remarks": [], "repairs": []}
+    assert launch["launched_at"].endswith("Z")
+    assert (await call("GET", "/winches/1/today")).json()["launches"]["left"] == [launch]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [{"drum": "middle"}, {"drum": None}, {"driver_sn": None}, {"is_burn": "maybe"}])
+async def test_a_launch_needs_a_drum_and_a_driver(changes, world):
+    await open_today(world)
+
+    assert (await record_launch(**changes)).status_code == 422
+    assert await count(world, Launch) == 0
+
+
+# --- Undo ---
+
+
+async def undo(launch_id: int | str) -> httpx.Response:
+    return await call("DELETE", f"/winches/1/launches/{launch_id}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_burn", [False, True])
+async def test_undoing_the_latest_launch_frees_its_number(is_burn, world):
+    await open_today(world)
+    first = (await record_launch()).json()
+    second = (await record_launch(is_burn=is_burn)).json()
+    await record_launch(drum="right")
+
+    response = await undo(second["id"])
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert (await call("GET", "/winches/1/today")).json()["launches"]["left"] == [first]
+    assert (await record_launch()).json()["number"] == 2
+
+
+@pytest.mark.asyncio
+async def test_only_todays_latest_launch_on_a_drum_can_be_undone(world):
+    refused = "Only the latest launch on a drum can be undone, and this one no longer is."
+    now = datetime.now(timezone.utc)
+    await seed_launch(world, 1, winch_id=2, squadron_id=SQN_B, timestamp=now)
+    await seed_launch(world, 2, timestamp=now - timedelta(days=1))
+    await take("inspection", INSPECTION)  # corrects both drums, with IDs 3 and 4
+    await take("cable-check")
+    older, latest = (await record_launch()).json()["id"], (await record_launch()).json()["id"]
+
+    for launch_id in (1, 2, 3, 4, older, 999):
+        assert_refused(await undo(launch_id), 409, refused)
+    assert await count(world, Launch) == 6
+
+    assert (await undo(latest)).status_code == 204
+    assert_refused(await undo(latest), 409, refused)
+
+    await take("finish", {"hours": 400})
+    assert_refused(await undo(older), 409, "The day has already been finished.")
+    assert await count(world, Launch) == 5
 
 
 # --- Remarks and repairs ---
@@ -705,16 +774,26 @@ async def test_health_reports_the_database(world):
     assert_outage(await call("GET", "/health"))
 
 
-# --- Time formats ---
+# --- Every endpoint ---
 
 
-@pytest.mark.asyncio
-async def test_new_and_reread_launches_carry_a_time_zone(world):
-    await open_today(world)
+def test_the_api_has_only_these_endpoints():
+    endpoints = {
+        f"{method} {route.path}" for route in app.routes if isinstance(route, APIRoute) for method in route.methods
+    }
 
-    launch = (await record_launch()).json()
-    world.expunge_all()  # forget the saved rows, so the list is read from the database
-    [reread] = (await call("GET", "/winches/1/today")).json()["launches"]["left"]
-
-    assert launch["timestamp"].endswith("Z")
-    assert reread["launched_at"] == launch["timestamp"]
+    assert endpoints == {
+        "GET /home",
+        "GET /winches/{winch_id}/today",
+        "GET /winches/{winch_id}/export",
+        "POST /winches/{winch_id}/inspection",
+        "POST /winches/{winch_id}/sign-on",
+        "POST /winches/{winch_id}/cable-check",
+        "POST /winches/{winch_id}/finish",
+        "POST /winches/{winch_id}/launches",
+        "DELETE /winches/{winch_id}/launches/{launch_id}",
+        "POST /winches/{winch_id}/launches/{launch_id}/remarks",
+        "POST /winches/{winch_id}/launches/{launch_id}/repairs",
+        "GET /health",
+        "POST /dev/reset-testvgs",
+    }

@@ -78,13 +78,9 @@ async def _sign_on(db_session, *, operator_sn=INSTRUCTOR, trainee=TRAINEE, winch
     await db_session.commit()
 
 
-async def _post(path: str, payload: dict):
+async def _launch(driver_sn: str, winch_id: int = WINCH):
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        return await ac.post(path, json=payload)
-
-
-def _launch(operator_sn: str, winch_id: int = WINCH) -> dict:
-    return {"squadron_id": SQN, "winch_id": winch_id, "operator_sn": operator_sn, "drum": "left", "is_burn": False}
+        return await ac.post(f"/winches/{winch_id}/launches", json={"drum": "left", "is_burn": False, "driver_sn": driver_sn})
 
 
 async def _launch_count(db_session) -> int:
@@ -93,20 +89,20 @@ async def _launch_count(db_session) -> int:
 
 @pytest.mark.asyncio
 async def test_launch_under_own_service_number_is_recorded(seeded, signed_in_as_instructor):
-    response = await _post("/launches", _launch(INSTRUCTOR))
+    response = await _launch(INSTRUCTOR)
 
     assert response.status_code == 201
-    assert response.json()["operator_sn"] == INSTRUCTOR
+    assert response.json()["driver_sn"] == INSTRUCTOR
 
 
 @pytest.mark.asyncio
 async def test_launch_under_todays_trainee_is_recorded(seeded, signed_in_as_instructor):
     await _sign_on(seeded)
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 201
-    assert response.json()["operator_sn"] == TRAINEE
+    assert response.json()["driver_sn"] == TRAINEE
     assert await _launch_count(seeded) == 1
 
 
@@ -121,7 +117,7 @@ async def _replace_trainee(db_session, new_trainee):
 async def test_launch_under_replaced_trainee_is_forbidden(seeded, signed_in_as_instructor):
     await _replace_trainee(seeded, OTHER_TRAINEE)
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 403
     assert await _launch_count(seeded) == 0
@@ -131,7 +127,7 @@ async def test_launch_under_replaced_trainee_is_forbidden(seeded, signed_in_as_i
 async def test_launch_under_replacement_trainee_is_recorded(seeded, signed_in_as_instructor):
     await _replace_trainee(seeded, OTHER_TRAINEE)
 
-    response = await _post("/launches", _launch(OTHER_TRAINEE))
+    response = await _launch(OTHER_TRAINEE)
 
     assert response.status_code == 201
 
@@ -140,7 +136,7 @@ async def test_launch_under_replacement_trainee_is_recorded(seeded, signed_in_as
 async def test_launch_under_trainee_after_trainee_removed_is_forbidden(seeded, signed_in_as_instructor):
     await _replace_trainee(seeded, None)
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 403
     assert await _launch_count(seeded) == 0
@@ -153,8 +149,8 @@ async def test_trainee_replacement_takes_effect_within_the_same_timestamp(seeded
     await _sign_on(seeded, trainee=TRAINEE, timestamp=now)
     await _sign_on(seeded, trainee=OTHER_TRAINEE, timestamp=now)
 
-    assert (await _post("/launches", _launch(TRAINEE))).status_code == 403
-    assert (await _post("/launches", _launch(OTHER_TRAINEE))).status_code == 201
+    assert (await _launch(TRAINEE)).status_code == 403
+    assert (await _launch(OTHER_TRAINEE)).status_code == 201
 
 
 HANDED_OVER = "Another operator has signed on to this winch"
@@ -171,7 +167,7 @@ async def _hand_over_to_other_instructor(db_session):
 async def test_launch_under_own_number_while_signed_on_is_recorded(seeded, signed_in_as_instructor):
     await _sign_on(seeded)
 
-    response = await _post("/launches", _launch(INSTRUCTOR))
+    response = await _launch(INSTRUCTOR)
 
     assert response.status_code == 201
 
@@ -180,7 +176,7 @@ async def test_launch_under_own_number_while_signed_on_is_recorded(seeded, signe
 async def test_old_trainee_is_forbidden_after_another_operator_signs_on(seeded, signed_in_as_instructor):
     await _hand_over_to_other_instructor(seeded)
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 403
     assert response.json()["detail"] == HANDED_OVER
@@ -191,7 +187,7 @@ async def test_old_trainee_is_forbidden_after_another_operator_signs_on(seeded, 
 async def test_old_instructor_is_forbidden_after_another_operator_signs_on(seeded, signed_in_as_instructor):
     await _hand_over_to_other_instructor(seeded)
 
-    response = await _post("/launches", _launch(INSTRUCTOR))
+    response = await _launch(INSTRUCTOR)
 
     assert response.status_code == 403
     assert response.json()["detail"] == HANDED_OVER
@@ -203,8 +199,8 @@ async def test_signing_on_again_takes_the_winch_back(seeded, signed_in_as_instru
     await _hand_over_to_other_instructor(seeded)
     await _sign_on(seeded, trainee=TRAINEE, timestamp=_now() + timedelta(microseconds=1))
 
-    assert (await _post("/launches", _launch(INSTRUCTOR))).status_code == 201
-    assert (await _post("/launches", _launch(TRAINEE))).status_code == 201
+    assert (await _launch(INSTRUCTOR)).status_code == 201
+    assert (await _launch(TRAINEE)).status_code == 201
 
 
 @pytest.mark.asyncio
@@ -212,15 +208,15 @@ async def test_another_operator_signing_on_to_a_different_winch_does_not_block_m
     await _sign_on(seeded)
     await _sign_on(seeded, operator_sn=OTHER_INSTRUCTOR, trainee=OTHER_TRAINEE, winch_id=OTHER_WINCH)
 
-    assert (await _post("/launches", _launch(INSTRUCTOR))).status_code == 201
-    assert (await _post("/launches", _launch(TRAINEE))).status_code == 201
+    assert (await _launch(INSTRUCTOR)).status_code == 201
+    assert (await _launch(TRAINEE)).status_code == 201
 
 
 @pytest.mark.asyncio
 async def test_launch_under_unrelated_operator_is_forbidden(seeded, signed_in_as_instructor):
     await _sign_on(seeded, trainee=TRAINEE)
 
-    response = await _post("/launches", _launch(OTHER_TRAINEE))
+    response = await _launch(OTHER_TRAINEE)
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Operator does not match the authenticated user"
@@ -231,7 +227,7 @@ async def test_launch_under_unrelated_operator_is_forbidden(seeded, signed_in_as
 async def test_launch_under_trainee_from_yesterday_is_forbidden(seeded, signed_in_as_instructor):
     await _sign_on(seeded, timestamp=_now() - timedelta(days=1))
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 403
     assert await _launch_count(seeded) == 0
@@ -241,7 +237,7 @@ async def test_launch_under_trainee_from_yesterday_is_forbidden(seeded, signed_i
 async def test_launch_under_trainee_from_another_winch_is_forbidden(seeded, signed_in_as_instructor):
     await _sign_on(seeded, winch_id=OTHER_WINCH)
 
-    response = await _post("/launches", _launch(TRAINEE, winch_id=WINCH))
+    response = await _launch(TRAINEE, winch_id=WINCH)
 
     assert response.status_code == 403
     assert await _launch_count(seeded) == 0
@@ -251,7 +247,7 @@ async def test_launch_under_trainee_from_another_winch_is_forbidden(seeded, sign
 async def test_launch_under_another_operators_trainee_is_forbidden(seeded, signed_in_as_instructor):
     await _sign_on(seeded, operator_sn=OTHER_INSTRUCTOR)
 
-    response = await _post("/launches", _launch(TRAINEE))
+    response = await _launch(TRAINEE)
 
     assert response.status_code == 403
     assert await _launch_count(seeded) == 0
@@ -259,6 +255,6 @@ async def test_launch_under_another_operators_trainee_is_forbidden(seeded, signe
 
 @pytest.mark.asyncio
 async def test_launch_under_unknown_service_number_is_not_found(seeded, signed_in_as_instructor):
-    response = await _post("/launches", _launch("NOBODY"))
+    response = await _launch("NOBODY")
 
     assert response.status_code == 404

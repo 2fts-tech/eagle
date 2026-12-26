@@ -1,15 +1,12 @@
-from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from pydantic import BaseModel, StringConstraints
 from core.schemas import ORMModel, UtcDatetime
-from domain.launch.entities import Launch
+from domain.launch.entities import Drum, Launch
 
 class LaunchCreate(BaseModel):
-    squadron_id: str
-    winch_id: int
-    operator_sn: str
-    drum: Literal["left", "right"]
+    drum: Drum
     is_burn: bool = False
+    driver_sn: str
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -19,15 +16,6 @@ class RemarkCreate(BaseModel):
 class RepairCreate(RemarkCreate):
     worker_sn: str
     supervisor_sn: str
-
-class LaunchRead(ORMModel):
-    launch_id: int
-    launch_number: int | None
-    squadron_id: str
-    winch_id: int
-    drum: Literal["left", "right"]
-    timestamp: datetime | None
-    operator_sn: str
 
 class RepairView(ORMModel):
     text: str

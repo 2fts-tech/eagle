@@ -4,9 +4,10 @@ import type { DerivedWinchState } from '../types';
 
 export interface LaunchOpsContextType {
     derived: DerivedWinchState;
-    /** Drums with a launch request in flight; their controls should be disabled. */
+    /** Drums with a launch or an undo being sent; their controls should be disabled. */
     pendingDrums: Record<DrumPosition, boolean>;
-    executeLaunch: (drum: DrumPosition, burn?: boolean, traineeSnOverride?: string | null) => Promise<void>;
+    /** Neither throws. A failure goes to the provider's `onFailure`. */
+    executeLaunch: (drum: DrumPosition, burn?: boolean) => Promise<void>;
     undoLaunch: (drum: DrumPosition) => Promise<void>;
 }
 

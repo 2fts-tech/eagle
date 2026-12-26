@@ -9,9 +9,11 @@ export interface DayOpsContextType {
     reload: () => Promise<void>;
     /** True while a step is being sent. Another one is ignored until then. */
     isSaving: boolean;
-    /** Why the last step was not saved. */
+    /** Why the last step, launch or undo was not saved. */
     actionError: string | null;
     clearActionError: () => void;
+    /** Shows why something was not saved, and loads the day again if the server refused it. Never throws. */
+    handleFailure: (error: unknown) => Promise<void>;
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;

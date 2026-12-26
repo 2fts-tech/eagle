@@ -13,20 +13,6 @@ class DayLogRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def current_sign_on(self, winch_id: int, day: date) -> DayLog | None:
-        """The latest sign-on to the winch on `day`, by any operator.
-
-        Each sign-on takes the winch over: it replaces the previous operator and
-        trainee, whoever signed on before.
-        """
-        row = await self._session.scalar(
-            select(Day_Log)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == "sign_on", on_day(Day_Log.timestamp, day))
-            .order_by(Day_Log.timestamp.desc(), Day_Log.id.desc())
-            .limit(1)
-        )
-        return row and row.to_entity(DayLog)
-
     async def list_for_day(self, winch_id: int, day: date) -> list[DayLog]:
         rows = await self._session.scalars(
             select(Day_Log)
@@ -53,20 +39,6 @@ class DayLogRepository:
             .order_by(Day_Log.timestamp.desc(), Day_Log.id.desc())
             .limit(1)
         )
-
-    async def has_cable_check(self, winch_id: int, day: date) -> bool:
-        return await self._has(winch_id, "cable_check", day)
-
-    async def has_finish_day(self, winch_id: int, day: date) -> bool:
-        return await self._has(winch_id, "finish_day", day)
-
-    async def _has(self, winch_id: int, log_type: str, day: date) -> bool:
-        found = await self._session.scalar(
-            select(Day_Log.id)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == log_type, on_day(Day_Log.timestamp, day))
-            .limit(1)
-        )
-        return found is not None
 
     async def add(self, log: NewDayLog) -> DayLog:
         """Returns the values as given. Reading the row back would lose the time zone."""

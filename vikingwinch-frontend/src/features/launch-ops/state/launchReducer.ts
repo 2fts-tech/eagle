@@ -11,8 +11,8 @@ export const launchReducer = (state: LaunchState, action: LaunchAction): LaunchS
             return {...state, [drum]: [...state[drum], launch]};
         }
         case 'UNDO_LAUNCH': {
-            const {drum} = action.payload;
-            return {...state, [drum]: state[drum].slice(0, -1)};
+            const {drum, launchId} = action.payload;
+            return {...state, [drum]: state[drum].filter(launch => launch.id !== launchId)};
         }
         case 'REPLACE_LAUNCHES':
             return action.payload;
