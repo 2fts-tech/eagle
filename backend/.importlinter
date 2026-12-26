@@ -1,7 +1,7 @@
 # Layer rules: router -> service -> repository.
 #
-# allowed_imports are part of the design. There are no other exceptions, so do
-# not add ignored_imports: move the code to the right layer instead.
+# allowed_imports are part of the design. There are no other exceptions: move
+# the code to the right layer instead of adding one.
 #
 # auth.py and main.py are single files, not packages, so this cannot check them.
 

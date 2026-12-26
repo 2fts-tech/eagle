@@ -11,8 +11,8 @@ tested.
 | Level | Requirement IDs | Main implementation evidence | Primary test level |
 |---|---|---|---|
 | System | FR-001–FR-006, FR-007, FR-013, FR-017, FR-020–FR-062, SR-001–SR-016, QR-005–QR-019 | `vikingwinch-frontend/src/pages/App.tsx`, `WinchOpsPage.tsx`, `WinchTab.tsx`; API routers under `backend/domain/`; `backend/main.py`; planned STARS, offline, admin, toolkit, repair, and trainee modules | End-to-end and system integration |
-| Integration | FR-008–FR-012, FR-018–FR-024, FR-027, FR-030–FR-035, FR-037–FR-062, SR-002–SR-016 | `backend/domain/*/router.py`, `repository.py`, `schema.py`; frontend API clients/providers; planned local queue/sync/admin/STARS services; `backend/conftest.py` | API/component integration |
-| Unit | FR-009, FR-018, FR-027, FR-029, FR-039–FR-040, FR-043–FR-044, FR-048–FR-053, FR-058–FR-065, SR-001, SR-004, SR-010–SR-012, QR-011–QR-014 | Pydantic validators, repositories, reducers/providers, mappers, qualification/permission helpers, offline queue/conflict/escalation helpers, aircraft-log estimate helpers, export helpers | Unit/property tests |
+| Integration | FR-008–FR-012, FR-018–FR-024, FR-027, FR-030–FR-035, FR-037–FR-062, SR-002–SR-016 | `backend/domain/*/router.py`, `service.py`, `repository.py`, `schema.py`; frontend API clients/providers; planned local queue/sync/admin/STARS services; `backend/conftest.py` | API/component integration |
+| Unit | FR-009, FR-018, FR-027, FR-029, FR-039–FR-040, FR-043–FR-044, FR-048–FR-053, FR-058–FR-065, SR-001, SR-004, SR-010–SR-012, QR-011–QR-014 | Pydantic validators, services, repositories, reducers/providers, mappers, qualification/permission helpers, offline queue/conflict/escalation helpers, aircraft-log estimate helpers, export helpers | Unit/property tests |
 | Operational/CI | QR-002, QR-003, QR-010, QR-015, QR-017–QR-019, CR-001–CR-008 | `.github/workflows/backend-ci.yml`, `.github/workflows/frontend-ci.yml`, branch protection, `backend/pyproject.toml`, frontend `package.json` | Pipeline/review/build checks |
 
 ## Functional test basis
@@ -85,7 +85,7 @@ visual and assistive-technology observations.
 
 ## Existing evidence and remaining gaps
 
-The repository already contains backend route/repository tests, frontend
+The repository already contains backend route/service/repository tests, frontend
 component/hook tests, and CI jobs for backend coverage/linting and frontend
 typecheck/lint/test coverage. The following are important evidence gaps to
 address or discuss in the portfolio:

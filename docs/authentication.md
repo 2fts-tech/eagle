@@ -106,7 +106,7 @@ The backend implementation is in `backend/auth.py`. Protected routers depend on 
 5. Verify the JWT signature using an allowed asymmetric algorithm.
 6. Verify the configured issuer and audience.
 7. Require `exp`, `iat`, and a non-empty `sub` claim.
-8. Resolve `sub` to a local operator and convert the result into a `Principal`.
+8. Resolve `sub` to a local operator with `OperatorService.resolve` and convert the result into a `Principal`.
 
 Step 3 reads the token's issuer before verification, but only to reject a token from another issuer early; without it, that token's unknown signing key would force a key refetch. Nothing read from an unverified token is ever used to accept it.
 
@@ -146,10 +146,10 @@ The domain routers attach `Depends(get_current_principal)` at router level. This
 - squadron routes
 - winch routes
 
-Endpoints also receive the principal explicitly when they need resource-level authorization. This keeps authentication and authorization separate:
+Endpoints also receive the principal explicitly and pass it to their service. This keeps authentication and authorization separate:
 
 - Router dependency: “Is there a valid authenticated principal?”
-- Authorization helper: “Can this principal access this exact resource?”
+- `AuthorizationService`, called by the service: “Can this principal access this exact resource?”
 
 The `/health` endpoint is intentionally separate and remains usable for service/database health checks. It checks database connectivity, not user authentication.
 
@@ -174,9 +174,14 @@ there.
 
 ## 7. Resource-level authorization rules
 
+These checks are methods of `AuthorizationService` in
+`backend/domain/auth/service.py`. Services call the ones that read records
+inside their own transaction, so the check and the work see the same data.
+
 ### Winches
 
-`authorize_winch` loads the winch and checks its squadron:
+`winch` loads the winch and checks its squadron. `lock_winch` makes the same
+check after locking the winch, and is used to record launches and corrections:
 
 - Individual-operator principals may access only winches in the resolved
   operator's squadron.
@@ -185,18 +190,28 @@ This check is applied to winch reads, day-log operations, launch creation, launc
 
 ### Operators
 
-`authorize_operator` ensures the requested operator exists and matches the caller's authorization:
+`operator` ensures the requested operator exists and matches the caller's authorization:
 
 - An individual-operator principal may access only the operator represented by its token when an operator is supplied as an action actor.
 - Individual users may read other operators in their own squadron where the
   operational workflow needs trainee, worker, or supervisor records.
 
+`launch_operator` decides who a launch or correction may be recorded under. Once
+someone has signed on to the winch that day, only the latest person to sign on
+may record, under their own service number or their trainee's. Before that, the
+caller may record only under their own.
+
 Launches and day logs also validate that the submitted operator and squadron match the authorized winch. This prevents a caller from supplying an otherwise valid operator or squadron belonging to another resource.
 
 ### Squadrons
 
-`authorize_squadron` limits individual-operator principals to their resolved
+`require_squadron` limits individual-operator principals to their resolved
 local squadron.
+
+### Administrators
+
+`require_admin` allows only the operators listed in
+`ADMIN_OPERATOR_SERVICE_NOS`. It protects the development reset.
 
 ## 8. Configuration responsibilities
 
@@ -273,7 +288,7 @@ JWT signature, issuer, audience, exp, iat, and sub are verified
 the backend resolves the Clerk subject to a database operator
         |
         v
-route authorization checks squadron/winch/operator ownership
+the service checks squadron/winch/operator ownership
         |
         v
 repository reads or writes the database

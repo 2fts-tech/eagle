@@ -1,5 +1,9 @@
 # ADR 0001: Repositories never commit; routers own the transaction
 
+> **Superseded by [ADR 0003](0003-service-owned-transactions.md).** Repositories
+> still never commit, but services now own the transaction. The rest of this
+> record describes the code as it was.
+
 ## Context
 
 `backend/domain/{name}/repository.py` modules perform writes via
