@@ -8,7 +8,6 @@ import {
     darkMenuStyles,
     darkSelectStyles,
     elevatedPanel,
-    errorBannerSx,
     glassPanelSx,
     glowingPrimaryButtonSx
 } from '../../../themes/styles.ts';
@@ -22,23 +21,8 @@ interface SignOnPanelProps {
 
 export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn, crew}) => {
     const {winchId, operatorSn} = useSessionIdentity();
-    const {recordSignOn} = useDayOps();
-    const [isLoading, setIsLoading] = useState(false);
+    const {recordSignOn, isSaving} = useDayOps();
     const [selectedTraineeSn, setSelectedTraineeSn] = useState<string>('');
-    const [error, setError] = useState<string | null>(null);
-
-    const handleSignOn = async () => {
-        setIsLoading(true);
-        setError(null);
-        try {
-            await recordSignOn(selectedTraineeSn || null);
-        } catch (e) {
-            console.error('Sign on failed', e);
-            setError('Failed to record sign-on.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
 
     const currentOperatorText = signedOn
         ? [signedOn.operator, signedOn.trainee].flatMap(person => person ? [person.name] : []).join(' & ')
@@ -46,11 +30,6 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn, crew}) => {
 
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 2}] as SxProps<Theme>}>
-            {error && (
-                <Typography variant="body2" sx={errorBannerSx}>
-                    {error}
-                </Typography>
-            )}
             <Typography variant="h2">
                 Winch {winchId}
             </Typography>
@@ -81,7 +60,7 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn, crew}) => {
                         value={selectedTraineeSn}
                         onChange={(e) => setSelectedTraineeSn(e.target.value)}
                         displayEmpty
-                        disabled={isLoading}
+                        disabled={isSaving}
                         sx={darkSelectStyles}
                         MenuProps={darkMenuStyles}
                     >
@@ -100,8 +79,8 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn, crew}) => {
             <Button
                 variant="contained"
                 fullWidth
-                disabled={isLoading}
-                onClick={handleSignOn}
+                disabled={isSaving}
+                onClick={() => recordSignOn(selectedTraineeSn || null)}
                 sx={glowingPrimaryButtonSx}
             >
                 <Box component="span" sx={actionLabelWrapSx}>

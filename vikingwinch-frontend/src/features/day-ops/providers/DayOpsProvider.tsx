@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Today } from '../../../core/types';
-import type { DayLogPayload } from '../types';
-import { getToday, postDayLogToDb } from '../api/dayOpsClient';
+import type { Inspection, Today } from '../../../core/types';
+import { ApiError } from '../../../core/http/fetchClient';
+import { getToday, postCableCheck, postFinish, postInspection, postSignOn } from '../api/dayOpsClient';
 import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { DayOpsContext } from '../hooks/useDayOps';
 
 export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const { winchId, squadronId, operatorSn } = useSessionIdentity();
+    const { winchId } = useSessionIdentity();
     const [today, setToday] = useState<Today | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const latestLoad = useRef(0);
+    const [isSaving, setIsSaving] = useState(false);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const saving = useRef(false);
 
     const reload = useCallback(async () => {
         const load = ++latestLoad.current;
@@ -30,36 +33,49 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void reload();
     }, [reload]);
 
-    const value = useMemo(() => {
-        const save = (log: Pick<DayLogPayload, 'type'> & Partial<DayLogPayload>) => postDayLogToDb({
-            squadron_id: squadronId,
-            winch_id: winchId,
-            operator_sn: operatorSn,
-            trainee: null,
-            hours: null,
-            ...log,
-        });
-        return {
-            today,
-            loadError,
-            reload,
-            finishDay: async (hours: number) => {
-                await save({ type: 'finish_day', hours });
+    const takeStep = useCallback(async (send: () => Promise<Today>, keepLaunches = false) => {
+        // The ref is set at once, so it catches a second tap that lands before React re-renders.
+        if (saving.current) return false;
+        saving.current = true;
+        setIsSaving(true);
+        setActionError(null);
+        try {
+            const next = await send();
+            latestLoad.current++; // a load sent earlier is now out of date
+            setLoadError(null);
+            setToday(previous => keepLaunches && previous?.stage === next.stage && previous.day === next.day
+                ? { ...next, launches: previous.launches }
+                : next);
+            return true;
+        } catch (err) {
+            console.error('Failed to save', err);
+            if (err instanceof ApiError) {
+                // Refused, so this screen may be out of date.
+                setActionError(err.message);
                 await reload();
-            },
-            recordSignOn: async (trainee: string | null) => {
-                await save({ type: 'sign_on', trainee });
-                await reload();
-            },
-            recordDI: async (hours: number) => {
-                await save({ type: 'di', hours });
-            },
-            recordCableCheck: async () => {
-                await save({ type: 'cable_check' });
-                await reload();
-            },
-        };
-    }, [today, loadError, reload, squadronId, winchId, operatorSn]);
+            } else {
+                setActionError('The server could not be reached. Please try again.');
+            }
+            return false;
+        } finally {
+            saving.current = false;
+            setIsSaving(false);
+        }
+    }, [reload]);
+
+    const value = useMemo(() => ({
+        today,
+        loadError,
+        reload,
+        isSaving,
+        actionError,
+        clearActionError: () => setActionError(null),
+        signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
+        // Changing trainee part way through the day keeps the launch lists, as a launch may be on its way.
+        recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn), true),
+        recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
+        finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
+    }), [today, loadError, reload, isSaving, actionError, takeStep, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>

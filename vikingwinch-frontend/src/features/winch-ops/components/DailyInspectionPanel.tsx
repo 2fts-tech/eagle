@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {Box, Button, TextField, Typography} from '@mui/material';
-import type {BroughtForward} from '../../../core/types';
+import type {BroughtForward, Inspection} from '../../../core/types';
 import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
 import {
     darkTextFieldStyles,
@@ -14,9 +14,8 @@ import type {SxProps, Theme} from '@mui/material/styles';
 
 interface DailyInspectionPanelProps {
     broughtForward: BroughtForward;
-    onComplete: () => void;
-    onSignDI?: (hours: number) => Promise<void>;
-    onSubmitCorrections?: (corrections: { left: number | null; right: number | null }) => Promise<unknown>;
+    isSigning: boolean;
+    onSign: (inspection: Inspection) => void;
 }
 
 const describeMissing = ({left, right, hours}: BroughtForward): string | null => {
@@ -30,18 +29,15 @@ const describeMissing = ({left, right, hours}: BroughtForward): string | null =>
 
 export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
     broughtForward,
-    onComplete,
-    onSignDI,
-    onSubmitCorrections,
+    isSigning,
+    onSign,
 }) => {
     const {winchId} = useSessionIdentity();
     const {left: cloudLeft, right: cloudRight, hours: cloudHours} = broughtForward;
     const [leftDrum, setLeftDrum] = useState<string>('');
     const [rightDrum, setRightDrum] = useState<string>('');
     const [hours, setHours] = useState<string>('');
-    const [diSigned, setDiSigned] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(() => describeMissing(broughtForward));
+    const missing = describeMissing(broughtForward);
 
     const handlePopulateFromCloud = () => {
         if (cloudLeft !== null) setLeftDrum(cloudLeft.toString());
@@ -93,62 +89,11 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
     const rightDiffers = cloudRight !== null && parsedRight !== null && !isNaN(parsedRight) && parsedRight !== cloudRight;
     const hoursDiffers = cloudHours !== null && parsedHours !== null && !isNaN(parsedHours) && parsedHours !== cloudHours;
 
-    const handleSignDI = async () => {
-        if (!diSigned && !hasRequiredValues) {
-            setError('Left drum total, right drum total, and hours are required to sign the Daily Inspection.');
-            return;
-        }
-        setIsSubmitting(true);
-        setError(null);
-
-        const leftChanged = parsedLeft !== null && !isNaN(parsedLeft) && (cloudLeft === null || parsedLeft !== cloudLeft);
-        const rightChanged = parsedRight !== null && !isNaN(parsedRight) && (cloudRight === null || parsedRight !== cloudRight);
-        const drumsChanged = leftChanged || rightChanged;
-
-        let signed = diSigned;
-        if (!signed) {
-            try {
-                if (onSignDI) {
-                    if (parsedHours === null) {
-                        setError('Hours are required to sign the Daily Inspection.');
-                        setIsSubmitting(false);
-                        return;
-                    }
-                    await onSignDI(parsedHours);
-                }
-                signed = true;
-                setDiSigned(true);
-            } catch (e) {
-                console.error('Failed to sign DI', e);
-                setError('Failed to submit Daily Inspection.');
-                setIsSubmitting(false);
-                return;
-            }
-        }
-
-        if (drumsChanged && onSubmitCorrections) {
-            try {
-                await onSubmitCorrections({
-                    left: leftChanged ? parsedLeft : null,
-                    right: rightChanged ? parsedRight : null,
-                });
-            } catch (e) {
-                console.error('Failed to submit drum corrections', e);
-                setError('Failed to submit drum corrections.');
-                setIsSubmitting(false);
-                return;
-            }
-        }
-
-        setIsSubmitting(false);
-        onComplete();
-    };
-
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 3}] as SxProps<Theme>}>
-            {error && (
+            {missing && (
                 <Typography variant="body2" sx={errorBannerSx}>
-                    {error}
+                    {missing}
                 </Typography>
             )}
             <Typography variant="h2">
@@ -167,7 +112,7 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
                 variant="outlined"
                 color="primary"
                 onClick={handlePopulateFromCloud}
-                disabled={isSubmitting}
+                disabled={isSigning}
                 sx={{
                     borderRadius: '20px',
                     px: 3,
@@ -237,7 +182,7 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
                     value={hours}
                     onChange={handleHoursChange}
                     onKeyDown={handleHoursKeyDown}
-                    disabled={diSigned || isSubmitting}
+                    disabled={isSigning}
                     required
                     type="number"
                     slotProps={{ htmlInput: { min: 0, step: 'any' } }}
@@ -253,16 +198,16 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
             <Button
                 variant="contained"
                 color="success"
-                disabled={isSubmitting || (!diSigned && !hasRequiredValues)}
-                onClick={handleSignDI}
+                disabled={isSigning || !hasRequiredValues}
+                onClick={() => {
+                    if (hasRequiredValues) onSign({left: parsedLeft, right: parsedRight, hours: parsedHours});
+                }}
                 sx={[
                     glowingPrimaryButtonSx,
                     {py: 2, px: 5},
                 ] as SxProps<Theme>}
             >
-                {isSubmitting
-                    ? (diSigned ? 'Submitting...' : 'Signing...')
-                    : (diSigned ? 'Submit Drum Corrections' : 'Sign DI')}
+                {isSigning ? 'Signing...' : 'Sign DI'}
             </Button>
         </Box>
     );

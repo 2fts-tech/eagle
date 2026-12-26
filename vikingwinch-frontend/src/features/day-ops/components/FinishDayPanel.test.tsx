@@ -1,22 +1,24 @@
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type React from 'react';
 import {FinishDayPanel} from './FinishDayPanel.tsx';
 
 const mockFinishDay = vi.fn();
+let isSaving = false;
 
 vi.mock('../hooks/useDayOps', () => ({
-    useDayOps: vi.fn(() => ({finishDay: mockFinishDay})),
+    useDayOps: () => ({finishDay: mockFinishDay, isSaving}),
 }));
 
 describe('FinishDayPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockFinishDay.mockResolvedValue(undefined);
+        mockFinishDay.mockResolvedValue(true);
+        isSaving = false;
     });
 
     const renderPanel = (props: Partial<React.ComponentProps<typeof FinishDayPanel>> = {}) =>
-        render(<FinishDayPanel isLoading={false} diHours={120} {...props}/>);
+        render(<FinishDayPanel diHours={120} {...props}/>);
 
     it('opens with Finish Day disabled and no download action', () => {
         renderPanel();
@@ -33,14 +35,12 @@ describe('FinishDayPanel', () => {
         expect(screen.getAllByRole('button', {name: 'Finish Day'})[1]).toBeDisabled();
     });
 
-    it('submits valid finish-day hours', async () => {
+    it('submits valid finish-day hours', () => {
         renderPanel();
         fireEvent.click(screen.getByRole('button', {name: 'Finish Day'}));
         fireEvent.change(screen.getByPlaceholderText('e.g. 126.2'), {target: {value: '126.2'}});
         fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day'})[1]);
-        await waitFor(() => {
-            expect(mockFinishDay).toHaveBeenCalledWith(126.2);
-        });
+        expect(mockFinishDay).toHaveBeenCalledExactlyOnceWith(126.2);
     });
 
     it('enables submission when finish hours are greater than decimal DI hours', () => {
@@ -52,18 +52,11 @@ describe('FinishDayPanel', () => {
         expect(screen.getAllByRole('button', {name: 'Finish Day'})[1]).toBeEnabled();
     });
 
-    it('handles finishDay errors', async () => {
-        mockFinishDay.mockRejectedValueOnce(new Error('Backend error'));
+    it('shows submitting state', () => {
+        isSaving = true;
         renderPanel();
         fireEvent.click(screen.getByRole('button', {name: 'Finish Day'}));
         fireEvent.change(screen.getByPlaceholderText('e.g. 126.2'), {target: {value: '126.2'}});
-        fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day'})[1]);
-        expect(await screen.findByText('Backend error')).toBeInTheDocument();
-    });
-
-    it('shows submitting state', () => {
-        renderPanel({isLoading: true});
-        fireEvent.click(screen.getByRole('button', {name: 'Finish Day'}));
-        expect(screen.getByRole('button', {name: 'Submitting...'})).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Submitting...'})).toBeDisabled();
     });
 });

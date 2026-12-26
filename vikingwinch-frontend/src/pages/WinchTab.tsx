@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Box, Button, Typography} from '@mui/material';
+import {Alert, Box, Button, Snackbar, Typography} from '@mui/material';
 import {SessionIdentityProvider} from '../app/providers/SessionIdentityProvider.tsx';
 import {useSessionIdentity} from '../app/hooks/useSessionIdentity.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
@@ -12,7 +12,6 @@ import {SkylogValues} from '../features/day-ops/components/SkylogValues';
 import {LaunchOpsProvider} from '../features/launch-ops/providers/LaunchOpsProvider.tsx';
 import {useLaunchOps} from '../features/launch-ops/hooks/useLaunchOps.ts';
 import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
-import {postLaunchCorrections} from '../features/launch-ops/api/launchClient.ts';
 import {RemarksRepairsPanel} from '../features/remarks-repairs/components/RemarksRepairsPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
@@ -32,7 +31,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {derived} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {reload, recordDI, recordSignOn, recordCableCheck} = useDayOps();
+    const {isSaving, signInspection, recordSignOn, recordCableCheck} = useDayOps();
     const [wingOpen, setWingOpen] = useState(false);
     const trainee = today.signed_on?.trainee ?? null;
 
@@ -41,15 +40,8 @@ const StageScreen = ({today}: { today: Today }) => {
             return (
                 <DailyInspectionPanel
                     broughtForward={today.brought_forward}
-                    onComplete={reload}
-                    onSignDI={recordDI}
-                    onSubmitCorrections={({left, right}) => postLaunchCorrections({
-                        winch_id: winchId,
-                        squadron_id: squadronId,
-                        operator_sn: operatorSn,
-                        left,
-                        right,
-                    })}
+                    isSigning={isSaving}
+                    onSign={signInspection}
                 />
             );
         case 'sign_on':
@@ -57,9 +49,13 @@ const StageScreen = ({today}: { today: Today }) => {
         case 'launch':
             return (
                 <Box sx={{position: 'relative', width: '100%', maxWidth: 540}}>
-                    <LaunchPanel cableCheckCompleted={today.cable_check_signed} onSignCableCheck={recordCableCheck}>
+                    <LaunchPanel
+                        cableCheckCompleted={today.cable_check_signed}
+                        isSigningCableCheck={isSaving}
+                        onSignCableCheck={recordCableCheck}
+                    >
                         <RemarksRepairsPanel winchId={winchId} crew={today.crew} derived={derived}/>
-                        <FinishDayPanel isLoading={false} diHours={today.inspection_hours}/>
+                        <FinishDayPanel diHours={today.inspection_hours}/>
                     </LaunchPanel>
                     <Box sx={wingDockSx}>
                         <TraineeWing
@@ -75,7 +71,7 @@ const StageScreen = ({today}: { today: Today }) => {
                             setActiveDriver={setActiveLauncher}
                         >
                             <TraineeAssignmentPanel
-                                isLoading={false}
+                                isLoading={isSaving}
                                 recordSignOn={recordSignOn}
                                 crew={today.crew}
                                 operatorSn={operatorSn}
@@ -129,11 +125,22 @@ const LoadedDay = () => {
     return null;
 };
 
+/** Over the screen, because the panel that was used may be out of sight or replaced by the next one. */
+const ActionError = () => {
+    const {actionError, clearActionError} = useDayOps();
+    return actionError && (
+        <Snackbar open>
+            <Alert severity="error" onClose={clearActionError}>{actionError}</Alert>
+        </Snackbar>
+    );
+};
+
 export const WinchTab = ({squadronId, operatorSn, winchId}: WinchTabProps) => (
     <SessionIdentityProvider squadronId={squadronId} operatorSn={operatorSn} winchId={winchId}>
         <DayOpsProvider>
             <Box sx={appBackgroundSx}>
                 <LoadedDay/>
+                <ActionError/>
             </Box>
         </DayOpsProvider>
     </SessionIdentityProvider>

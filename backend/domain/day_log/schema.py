@@ -1,22 +1,20 @@
-from datetime import datetime
-from typing import Literal
-from pydantic import BaseModel
-from core.schemas import ORMModel
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
+DrumNumber = Annotated[int, Field(ge=0, le=2_147_483_647)]
+Hours = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
-class DayLogRead(ORMModel):
-    id: int
-    squadron_id: str
-    winch_id: int
-    type: Literal["finish_day", "di", "sign_on", "cable_check"]
-    timestamp: datetime | None
-    operator_sn: str
-    trainee: str | None
-    hours: float | None
+class InspectionCreate(BaseModel):
+    left: DrumNumber
+    right: DrumNumber
+    hours: Hours
 
-class DayLogCreate(BaseModel):
-    squadron_id: str
-    type: Literal["finish_day", "di", "sign_on", "cable_check"]
-    operator_sn: str
-    trainee: str | None = None
-    hours: float | None = None
+
+class SignOnCreate(BaseModel):
+    trainee_sn: str | None
+
+
+class FinishCreate(BaseModel):
+    hours: Hours

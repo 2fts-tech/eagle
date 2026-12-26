@@ -37,13 +37,15 @@ const POST_LAUNCH_COOLDOWN_THRESHOLD_MS = 2.5 * 60 * 1000; // 2.5 minutes
 interface LaunchPanelProps {
     children?: React.ReactNode;
     cableCheckCompleted?: boolean;
-    onSignCableCheck?: () => Promise<void>;
+    isSigningCableCheck?: boolean;
+    onSignCableCheck?: () => void;
 }
 
 export const LaunchPanel = ({
     children,
     cableCheckCompleted = true,
-    onSignCableCheck = async () => undefined,
+    isSigningCableCheck = false,
+    onSignCableCheck,
 }: LaunchPanelProps) => {
     const {derived, pendingDrums, executeLaunch, undoLaunch} = useLaunchOps();
     const {squadronId, winchId} = useSessionIdentity();
@@ -74,8 +76,6 @@ export const LaunchPanel = ({
 
     const [isResetting, setIsResetting] = useState(false);
     const [currentAnim, setCurrentAnim] = useState('none');
-    const [isSigningCableCheck, setIsSigningCableCheck] = useState(false);
-    const [cableCheckError, setCableCheckError] = useState<string | null>(null);
     
     const prevLaunchesRef = useRef({ left: leftTotal, right: rightTotal });
     const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -137,18 +137,6 @@ export const LaunchPanel = ({
     const handleBurnLeft = () => executeLaunch('left', true).catch(handleLaunchError);
     const handleBurnRight = () => executeLaunch('right', true).catch(handleLaunchError);
 
-    const handleSignCableCheck = async () => {
-        setIsSigningCableCheck(true);
-        setCableCheckError(null);
-        try {
-            await onSignCableCheck();
-        } catch (err) {
-            setCableCheckError(err instanceof Error ? err.message : 'Failed to sign cable check');
-        } finally {
-            setIsSigningCableCheck(false);
-        }
-    };
-
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 3}] as SxProps<Theme>}>
             <Box sx={{ textAlign: 'center', width: '100%' }}>
@@ -178,10 +166,9 @@ export const LaunchPanel = ({
                             A cable check must be signed before launches can be recorded.
                         </Typography>
                     </Box>
-                    {cableCheckError && <Alert severity="error">{cableCheckError}</Alert>}
                     <Button
                         fullWidth
-                        onClick={handleSignCableCheck}
+                        onClick={onSignCableCheck}
                         disabled={isSigningCableCheck}
                         sx={glowingPrimaryButtonSx}
                     >

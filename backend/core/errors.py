@@ -21,5 +21,9 @@ class RuleViolation(DomainError):
     """The request is allowed, but breaks a rule such as "the day is finished"."""
 
 
+class Conflict(DomainError):
+    """The request no longer fits the state of the day, usually because the app is showing an old one."""
+
+
 class ServiceUnavailable(DomainError):
     """An outside service, such as Clerk, did not answer properly."""

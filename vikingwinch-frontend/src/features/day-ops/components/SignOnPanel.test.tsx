@@ -1,16 +1,16 @@
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {SignOnPanel} from './SignOnPanel.tsx';
-import {deferred} from '../../../test/deferred';
 import {BLOGGS, JONES} from '../../../test/today';
 import type {SignedOn} from '../../../core/types';
 
 const recordSignOn = vi.fn();
+let isSaving = false;
 
 vi.mock('../../../app/hooks/useSessionIdentity.ts', () => ({
     useSessionIdentity: () => ({squadronId: 'sqn1', winchId: 42, operatorSn: 'OP1'}),
 }));
-vi.mock('../hooks/useDayOps.ts', () => ({useDayOps: () => ({recordSignOn})}));
+vi.mock('../hooks/useDayOps.ts', () => ({useDayOps: () => ({recordSignOn, isSaving})}));
 
 const renderPanel = (signedOn: SignedOn | null = null) => render(<SignOnPanel signedOn={signedOn} crew={[JONES, BLOGGS]}/>);
 const signOn = async () => {
@@ -24,8 +24,8 @@ const openTrainees = () => {
 describe('SignOnPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        recordSignOn.mockResolvedValue(undefined);
+        recordSignOn.mockResolvedValue(true);
+        isSaving = false;
     });
 
     it.each([
@@ -57,16 +57,11 @@ describe('SignOnPanel', () => {
         expect(recordSignOn).toHaveBeenCalledExactlyOnceWith(trainee);
     });
 
-    it('disables the button while signing on, and says if it fails', async () => {
-        const reply = deferred();
-        recordSignOn.mockReturnValue(reply.promise);
+    it('disables the button and the trainee list while signing on', () => {
+        isSaving = true;
         renderPanel();
 
-        await signOn();
         expect(screen.getByRole('button', {name: /Walkaround complete/})).toBeDisabled();
-
-        await act(async () => reply.reject(new Error('Network error')));
-        expect(screen.getByText('Failed to record sign-on.')).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: /Walkaround complete/})).toBeEnabled();
+        expect(screen.getByRole('combobox')).toHaveAttribute('aria-disabled', 'true');
     });
 });

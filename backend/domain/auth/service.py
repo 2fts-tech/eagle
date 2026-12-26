@@ -46,8 +46,8 @@ class AuthorizationService:
         The latest sign-on to the winch on `day` decides: only the operator who
         made it may record launches, under their own number or that sign-on's
         trainee. Anyone it replaced, operator or trainee, is refused. Before
-        anyone signs on (drum corrections are entered at the inspection), the
-        signed-in operator may record under their own number only.
+        anyone signs on, the signed-in operator may record under their own
+        number only.
         """
         if principal.bypass_authorization:
             return await self.operator(repos, principal, operator_sn)

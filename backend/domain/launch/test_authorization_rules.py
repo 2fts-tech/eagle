@@ -1,4 +1,4 @@
-"""Who may create, correct and delete launches (FR-024).
+"""Who may create and delete launches (FR-024).
 
 Each rule breaks one condition and checks the status, the message and that
 nothing was saved. The rules come from the #142 test campaign. They go through
@@ -33,7 +33,6 @@ WINCH_REFUSED = "Operator is not authorized for this winch"
 OPERATOR_NOT_FOUND = "Operator not found"
 OPERATOR_REFUSED = "Operator does not match the authenticated user"
 LAUNCH_MISMATCH = "Launch squadron and operator must match the authorized winch"
-CORRECTION_MISMATCH = "Correction squadron and operator must match the authorized winch"
 
 ALLOWED = ("OP-A", SQN_A)
 
@@ -49,7 +48,6 @@ SHARED_REFUSALS = [
 ]
 
 LAUNCH = {"squadron_id": SQN_A, "winch_id": WINCH, "operator_sn": "OP-A", "drum": "left"}
-CORRECTION = {"squadron_id": SQN_A, "winch_id": WINCH, "operator_sn": "OP-A", "left": 50}
 
 
 @pytest_asyncio.fixture
@@ -88,11 +86,10 @@ async def _launch_count(db_session) -> int:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("path", "payload"), [("/launches", LAUNCH), ("/launches/corrections", CORRECTION)])
-async def test_permitted_caller_is_recorded(path, payload, world):
+async def test_permitted_caller_is_recorded(world):
     _sign_in(*ALLOWED)
 
-    response = await _request("POST", path, json=payload)
+    response = await _request("POST", "/launches", json=LAUNCH)
 
     assert response.status_code == 201, response.text
     assert await _launch_count(world) == 2
@@ -107,20 +104,6 @@ async def test_launch_is_refused(caller, changes, status, detail, world):
     _sign_in(*caller)
 
     response = await _request("POST", "/launches", json={**LAUNCH, **changes})
-
-    assert (response.status_code, response.json()) == (status, {"detail": detail})
-    assert await _launch_count(world) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("caller", "changes", "status", "detail"), [
-    *SHARED_REFUSALS,
-    pytest.param(ALLOWED, {"squadron_id": SQN_B}, 403, CORRECTION_MISMATCH, id="payload-names-other-squadron"),
-])
-async def test_correction_is_refused(caller, changes, status, detail, world):
-    _sign_in(*caller)
-
-    response = await _request("POST", "/launches/corrections", json={**CORRECTION, **changes})
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
     assert await _launch_count(world) == 1

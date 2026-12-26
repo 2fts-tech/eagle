@@ -1,48 +1,33 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getToday, postDayLogToDb } from './dayOpsClient';
-import { apiFetch } from '../../../core/http/fetchClient';
-import type { DayLogPayload, DayLogResponse } from '../types';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from './dayOpsClient';
+import {apiFetch} from '../../../core/http/fetchClient';
+import {makeToday} from '../../../test/today';
 
-vi.mock('../../../core/http/fetchClient', () => ({
-    apiFetch: vi.fn(),
-}));
+vi.mock('../../../core/http/fetchClient', () => ({apiFetch: vi.fn()}));
 
 describe('dayOpsClient', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('postDayLogToDb sends POST to /winch/:winchId/day_log with payload', async () => {
-        const payload: DayLogPayload = {
-            squadron_id: '621 VGS',
-            winch_id: 5,
-            operator_sn: 'OP-1234',
-            trainee: 'TR-5678',
-            type: 'sign_on',
-            hours: null,
-        };
-
-        const mockResponse: DayLogResponse = {
-            ...payload,
-            id: 1,
-            timestamp: '2026-09-16T08:00:00Z',
-            day: '2026-09-16',
-        };
-
-        vi.mocked(apiFetch).mockResolvedValue(mockResponse);
-
-        const result = await postDayLogToDb(payload, 5);
-
-        expect(apiFetch).toHaveBeenCalledWith('/winch/5/day_log', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-        });
-        expect(result).toEqual(mockResponse);
-    });
-
     it('getToday loads one winch, and leaves the day to the server', async () => {
         await getToday(5);
 
         expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/5/today');
+    });
+
+    it.each([
+        ['inspection', () => postInspection(5, {left: 10, right: 0, hours: 316.5}), '{"left":10,"right":0,"hours":316.5}'],
+        ['sign-on', () => postSignOn(5, 'OP2'), '{"trainee_sn":"OP2"}'],
+        ['sign-on', () => postSignOn(5, null), '{"trainee_sn":null}'],
+        ['cable-check', () => postCableCheck(5), undefined],
+        ['finish', () => postFinish(5, 320), '{"hours":320}'],
+    ])('posts to %s and returns the day', async (step, post, body) => {
+        const today = makeToday();
+        vi.mocked(apiFetch).mockResolvedValue(today);
+
+        expect(await post()).toBe(today);
+
+        expect(apiFetch).toHaveBeenCalledExactlyOnceWith(`/winches/5/${step}`, {method: 'POST', body});
     });
 });

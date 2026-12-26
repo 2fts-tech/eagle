@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, InterfaceError
 from fastapi.middleware.cors import CORSMiddleware
 
-from core.errors import DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
+from core.errors import Conflict, DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
 from database.session import get_db, ping
 from domain.day_log.router import router as day_log_router
 from domain.home.router import router as home_router
@@ -26,6 +26,7 @@ DOMAIN_ERROR_STATUS = {
     NotFound: status.HTTP_404_NOT_FOUND,
     Forbidden: status.HTTP_403_FORBIDDEN,
     RuleViolation: status.HTTP_400_BAD_REQUEST,
+    Conflict: status.HTTP_409_CONFLICT,
     ServiceUnavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 

@@ -1,18 +1,17 @@
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
-import {getToday, postDayLogToDb} from '../features/day-ops/api/dayOpsClient.ts';
-import {postLaunchCorrections, postLaunchToDb} from '../features/launch-ops/api/launchClient.ts';
+import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
+import {postLaunchToDb} from '../features/launch-ops/api/launchClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
-import type {DayLogResponse} from '../features/day-ops/types';
+import {ApiError} from '../core/http/fetchClient.ts';
 import type {Stage, Today} from '../core/types';
 import {deferred} from '../test/deferred';
 import {BLOGGS, JONES, makeLaunch, makeToday} from '../test/today';
 
-vi.mock('../features/day-ops/api/dayOpsClient.ts', () => ({getToday: vi.fn(), postDayLogToDb: vi.fn()}));
+vi.mock('../features/day-ops/api/dayOpsClient.ts');
 vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
     postLaunchToDb: vi.fn(),
-    postLaunchCorrections: vi.fn(),
     removeLaunchFromDb: vi.fn(),
 }));
 vi.mock('../app/utils/exportLog.ts', () => ({exportLog: vi.fn()}));
@@ -43,8 +42,6 @@ describe('WinchTab', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        vi.mocked(postDayLogToDb).mockResolvedValue({} as DayLogResponse);
-        vi.mocked(postLaunchCorrections).mockResolvedValue([]);
     });
 
     afterEach(() => {
@@ -82,8 +79,64 @@ describe('WinchTab', () => {
         expect(screen.queryByText('Winch not found')).not.toBeInTheDocument();
     });
 
+    it('signs the inspection with one request, and shows the next screen from its reply', async () => {
+        await openTab(makeToday({stage: 'inspection', brought_forward: {left: 15, right: 8, hours: 49.5}}));
+        await press('Retrieve data from cloud');
+        fireEvent.change(screen.getByPlaceholderText('e.g. 12'), {target: {value: '20'}});
+        vi.mocked(postInspection).mockResolvedValue(makeToday({stage: 'sign_on'}));
+
+        await press('Sign DI');
+
+        expect(postInspection).toHaveBeenCalledExactlyOnceWith(1, {left: 20, right: 8, hours: 49.5});
+        expectScreen('sign_on');
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('shows why a step was refused on the screen the day has really reached', async () => {
+        await openTab(makeToday({stage: 'inspection'}));
+        await press('Retrieve data from cloud');
+        vi.mocked(postInspection).mockRejectedValue(new ApiError(409, 'The inspection has already been signed today.'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({stage: 'sign_on'}));
+
+        await press('Sign DI');
+
+        expectScreen('sign_on');
+        expect(screen.getByRole('alert')).toHaveTextContent('The inspection has already been signed today.');
+
+        await press('Close');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps what was typed when the server cannot be reached', async () => {
+        await openTab(makeToday({stage: 'inspection'}));
+        await press('Retrieve data from cloud');
+        vi.mocked(postInspection).mockRejectedValue(new TypeError('Failed to fetch'));
+
+        await press('Sign DI');
+
+        expect(screen.getByRole('alert')).toHaveTextContent('The server could not be reached. Please try again.');
+        expect(screen.getByPlaceholderText('e.g. 12')).toHaveValue(15);
+        expect(screen.getByRole('button', {name: 'Sign DI'})).toBeEnabled();
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['Sign DI', 'Signing...', makeToday({stage: 'inspection'}), 'Retrieve data from cloud', postInspection],
+        ['Sign Cable Check', 'Signing...', makeToday({cable_check_signed: false}), null, postCableCheck],
+        ['Confirm', 'Confirm', makeToday(), '+ Add trainee', postSignOn],
+    ] as const)('disables %s while it is being sent', async (button, sending, today, first, post) => {
+        await openTab(today);
+        if (first) await press(first);
+        vi.mocked(post).mockReturnValue(new Promise(() => {}));
+
+        await press(button);
+
+        expect(screen.getByRole('button', {name: sending, hidden: true})).toBeDisabled();
+    });
+
     it('leaves the screen alone when a reload fails', async () => {
-        await openTab(makeToday({cable_check_signed: false, launches: {left: [makeLaunch('1')], right: []}}));
+        await openTab(makeToday({cable_check_signed: false}));
+        vi.mocked(postCableCheck).mockRejectedValue(new ApiError(503, 'Database temporarily unavailable; retry shortly.'));
         vi.mocked(getToday).mockRejectedValue(new Error('offline'));
 
         await press('Sign Cable Check');
@@ -93,45 +146,25 @@ describe('WinchTab', () => {
         expect(screen.queryByRole('button', {name: 'Try again'})).not.toBeInTheDocument();
     });
 
-    it('sends the drum corrections before it loads the next screen', async () => {
-        const corrected = deferred<[]>();
-        vi.mocked(postLaunchCorrections).mockReturnValue(corrected.promise);
-        await openTab(makeToday({stage: 'inspection', brought_forward: {left: 15, right: 8, hours: 49.5}}));
-        await press('Retrieve data from cloud');
-        fireEvent.change(screen.getByPlaceholderText('e.g. 12'), {target: {value: '20'}});
-        vi.mocked(getToday).mockResolvedValue(makeToday({stage: 'sign_on'}));
-
-        await press('Sign DI');
-
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'di', hours: 49.5}));
-        expect(postLaunchCorrections).toHaveBeenCalledExactlyOnceWith({
-            winch_id: 1, squadron_id: '123 VGS', operator_sn: 'OP1', left: 20, right: null,
-        });
-        expect(getToday).toHaveBeenCalledOnce();
-
-        await act(async () => corrected.resolve([]));
-        expectScreen('sign_on');
-    });
-
     it('names whoever is signed on, and moves to the launch screen after signing on', async () => {
         await openTab(makeToday({stage: 'sign_on', signed_on: {operator: BLOGGS, trainee: null}}));
         expect(screen.getByText('Current operator: Charlie Bloggs')).toBeInTheDocument();
-        vi.mocked(getToday).mockResolvedValue(makeToday());
+        vi.mocked(postSignOn).mockResolvedValue(makeToday());
 
         await press(/Walkaround complete/);
 
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'sign_on', trainee: null}));
+        expect(postSignOn).toHaveBeenCalledExactlyOnceWith(1, null);
         expectScreen('launch');
     });
 
     it('asks for the cable check until it is signed', async () => {
         await openTab(makeToday({cable_check_signed: false}));
         expect(screen.queryByRole('button', {name: /Left Drum/})).not.toBeInTheDocument();
-        vi.mocked(getToday).mockResolvedValue(makeToday());
+        vi.mocked(postCableCheck).mockResolvedValue(makeToday());
 
         await press('Sign Cable Check');
 
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'cable_check'}));
+        expect(postCableCheck).toHaveBeenCalledExactlyOnceWith(1);
         expect(screen.getByRole('button', {name: /Left Drum/})).toBeInTheDocument();
     });
 
@@ -150,12 +183,13 @@ describe('WinchTab', () => {
         fireEvent.change(hours, {target: {value: '50'}});
         expect(screen.getByText('Must be greater than DI hours 50')).toBeInTheDocument();
         fireEvent.change(hours, {target: {value: '56.5'}});
-        vi.mocked(getToday).mockResolvedValue(makeToday({
+        vi.mocked(postFinish).mockResolvedValue(makeToday({
             stage: 'finished', finish_hours: 56.5, launches: {left: [makeLaunch('1')], right: []},
         }));
 
         await act(async () => { fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day', hidden: true})[1]); });
 
+        expect(postFinish).toHaveBeenCalledExactlyOnceWith(1, 56.5);
         expectScreen('finished');
         expect(screen.getByText('56.5')).toBeInTheDocument();
         expect(screen.getByText('Left Drum Total').nextSibling).toHaveTextContent('1');
@@ -174,7 +208,7 @@ describe('WinchTab', () => {
         const day = makeToday({cable_check_signed: false, signed_on: {operator: JONES, trainee: BLOGGS}});
         await openTab(day);
         await press('Charlie Bloggs');
-        vi.mocked(getToday).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee: {...BLOGGS}}});
+        vi.mocked(postCableCheck).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee: {...BLOGGS}}});
         await press('Sign Cable Check');
 
         vi.mocked(postLaunchToDb).mockReturnValue(new Promise(() => {}));
@@ -190,11 +224,11 @@ describe('WinchTab', () => {
         const options = within(screen.getByRole('listbox'));
         expect(options.queryByText('Geronimo Jones')).not.toBeInTheDocument();
         fireEvent.click(options.getByText('Charlie Bloggs'));
-        vi.mocked(getToday).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
+        vi.mocked(postSignOn).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
 
         await press('Confirm');
 
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'sign_on', trainee: 'OP2'}));
+        expect(postSignOn).toHaveBeenCalledExactlyOnceWith(1, 'OP2');
         expect(screen.getByRole('button', {name: 'Change trainee (Charlie Bloggs)', hidden: true})).toBeInTheDocument();
     });
 

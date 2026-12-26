@@ -17,11 +17,3 @@ export interface LaunchResponse {
     timestamp: string;
     operator_sn: string;
 }
-
-export interface LaunchCorrectionPayload {
-    winch_id: number;
-    squadron_id?: string | null;
-    operator_sn?: string | null;
-    left?: number | null;
-    right?: number | null;
-}

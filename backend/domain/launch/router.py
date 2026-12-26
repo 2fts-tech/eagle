@@ -8,7 +8,6 @@ from domain.launch.schema import (
     LaunchView,
     RemarkCreate,
     RepairCreate,
-    LaunchCorrectionCreate,
 )
 from domain.launch.service import LaunchService
 
@@ -22,15 +21,6 @@ async def create_launch(
     principal: Principal = Depends(get_current_principal),
 ):
     return await launches.create_launch(principal, payload)
-
-
-@router.post("/launches/corrections", response_model=list[LaunchRead], status_code=status.HTTP_201_CREATED)
-async def create_launch_correction(
-    payload: LaunchCorrectionCreate,
-    launches: LaunchService = Depends(get_launch_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await launches.create_corrections(principal, payload)
 
 
 @router.delete("/launches/{launch_id}", status_code=status.HTTP_204_NO_CONTENT)

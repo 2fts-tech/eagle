@@ -54,15 +54,6 @@ class DayLogRepository:
             .limit(1)
         )
 
-    async def latest_inspection(self, winch_id: int, day: date) -> DayLog | None:
-        row = await self._session.scalar(
-            select(Day_Log)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == "di", on_day(Day_Log.timestamp, day))
-            .order_by(Day_Log.timestamp.desc())
-            .limit(1)
-        )
-        return row and row.to_entity(DayLog)
-
     async def has_cable_check(self, winch_id: int, day: date) -> bool:
         return await self._has(winch_id, "cable_check", day)
 

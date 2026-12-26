@@ -165,26 +165,6 @@ async def test_has_finish_day(db_session):
 
 
 @pytest.mark.asyncio
-async def test_latest_inspection_is_the_newest_one_for_that_winch_and_day(db_session):
-    target_date = date(2026, 6, 6)
-    db_session.add_all([
-        make_day_log(id=1, winch_id=1, type="di", operator_sn="OP-2", timestamp=datetime(2026, 6, 6, 9, 0, 0)),
-        make_day_log(id=2, winch_id=1, type="di", operator_sn="OP-1", timestamp=datetime(2026, 6, 6, 8, 0, 0)),
-        make_day_log(id=3, winch_id=1, type="sign_on", operator_sn="OP-3", timestamp=datetime(2026, 6, 6, 10, 0, 0)),
-        make_day_log(id=4, winch_id=2, type="di", operator_sn="OP-4", timestamp=datetime(2026, 6, 6, 10, 0, 0)),
-        make_day_log(id=5, winch_id=3, type="sign_on", timestamp=datetime(2026, 6, 6, 8, 0, 0)),
-        make_day_log(id=6, winch_id=3, type="finish_day", timestamp=datetime(2026, 6, 6, 17, 0, 0)),
-    ])
-    await db_session.commit()
-    day_logs = DayLogRepository(db_session)
-
-    assert (await day_logs.latest_inspection(1, target_date)).operator_sn == "OP-2"
-    assert (await day_logs.latest_inspection(2, target_date)).operator_sn == "OP-4"
-    assert await day_logs.latest_inspection(3, target_date) is None
-    assert await day_logs.latest_inspection(1, date(2026, 6, 7)) is None
-
-
-@pytest.mark.asyncio
 async def test_current_sign_on_is_the_latest_one_for_that_winch_and_day(db_session):
     morning, noon = datetime(2026, 6, 6, 9, 0, 0), datetime(2026, 6, 6, 12, 0, 0)
     db_session.add_all([

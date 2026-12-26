@@ -4,7 +4,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {TraineeAssignmentPanel} from './TraineeAssignmentPanel.tsx';
 import {BLOGGS, JONES} from '../../../test/today';
 
-const mockRecordSignOn = vi.fn().mockResolvedValue({});
+const mockRecordSignOn = vi.fn().mockResolvedValue(true);
 
 describe('TraineeAssignmentPanel', () => {
     const defaultProps = {
@@ -107,5 +107,18 @@ describe('TraineeAssignmentPanel', () => {
             expect(screen.getByText('+ Add trainee')).toBeInTheDocument();
             expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
         });
+    });
+
+    it('stays open with the same trainee when the sign-on is not saved', async () => {
+        const user = userEvent.setup();
+        mockRecordSignOn.mockResolvedValueOnce(false);
+        render(<TraineeAssignmentPanel {...defaultProps} />);
+        await user.click(screen.getByText('+ Add trainee'));
+        await user.click(screen.getByRole('combobox'));
+        await user.click(screen.getByRole('option', { name: 'Charlie Bloggs' }));
+
+        await user.click(screen.getByRole('button', { name: /confirm/i }));
+
+        expect(screen.getByRole('combobox')).toHaveTextContent('Charlie Bloggs');
     });
 });

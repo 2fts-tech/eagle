@@ -3,7 +3,7 @@ import httpx
 import pytest
 from fastapi import Depends, FastAPI
 
-from core.errors import DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
+from core.errors import Conflict, DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
 from main import app as real_app
 
 
@@ -13,6 +13,7 @@ from main import app as real_app
     (NotFound, 404),
     (Forbidden, 403),
     (RuleViolation, 400),
+    (Conflict, 409),
     (ServiceUnavailable, 503),
 ])
 async def test_domain_error_becomes_its_status_and_message(error, status, path):

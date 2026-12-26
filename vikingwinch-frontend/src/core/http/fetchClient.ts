@@ -25,7 +25,8 @@ export async function handleApiError(response: Response): Promise<void> {
 
         if (contentType && contentType.includes("application/json")) {
             const errorBody = await response.json().catch(() => null);
-            if (errorBody?.detail) {
+            // For a 422, detail is a list of field errors, which means nothing to an operator.
+            if (typeof errorBody?.detail === 'string') {
                 errorMessage = errorBody.detail;
             }
         } else {

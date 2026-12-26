@@ -30,7 +30,7 @@ def get_winch_service(tx: TransactionRunner[Repos] = Depends(get_transaction_run
 
 
 def get_day_log_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> DayLogService:
-    return DayLogService(tx)
+    return DayLogService(tx, WinchService(tx))
 
 
 def get_launch_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> LaunchService:

@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 
 from core.clock import utc_now
 from core.errors import Forbidden, NotFound, RuleViolation
@@ -8,7 +8,7 @@ from core.principal import Principal
 from database.transaction import TransactionRunner
 from domain.auth.service import AuthorizationService
 from domain.launch.entities import Launch, NewLaunch, Repair
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
+from domain.launch.schema import LaunchCreate, RemarkCreate, RepairCreate
 from domain.repositories import Repos
 
 
@@ -24,10 +24,6 @@ class LaunchService:
 
     async def create_launch(self, principal: Principal, payload: LaunchCreate) -> Launch:
         return await self._tx.run(lambda repos: self._create_launch(repos, principal, payload))
-
-    async def create_corrections(self, principal: Principal, payload: LaunchCorrectionCreate) -> list[Launch]:
-        """Replace the brought-forward number of each drum given."""
-        return await self._tx.run(lambda repos: self._create_corrections(repos, principal, payload))
 
     async def delete(self, principal: Principal, launch_id: int) -> None:
         await self._tx.run(lambda repos: self._delete(repos, principal, launch_id))
@@ -58,41 +54,6 @@ class LaunchService:
             timestamp=now,
             operator_sn=payload.operator_sn,
         ))
-
-    async def _create_corrections(
-        self, repos: Repos, principal: Principal, payload: LaunchCorrectionCreate
-    ) -> list[Launch]:
-        winch = await self._authz.lock_winch(repos, principal, payload.winch_id)
-        today = self._now().date()
-        await self._require_day_not_finished(repos, winch.id, today)
-        inspection = await repos.day_logs.latest_inspection(winch.id, today)
-        if inspection is None:
-            raise RuleViolation(
-                "A signed Daily Inspection (DI) for this winch on today's date is required before recording corrections"
-            )
-        squadron_id = (payload.squadron_id or "").strip() or inspection.squadron_id
-        operator_sn = (payload.operator_sn or "").strip() or inspection.operator_sn
-        if not squadron_id or not operator_sn:
-            raise RuleViolation("Missing squadron_id or operator_sn for launch correction")
-        operator = await self._authz.launch_operator(repos, principal, operator_sn, winch.id, today)
-        if squadron_id != winch.squadron_id or operator.squadron_id != winch.squadron_id:
-            raise Forbidden("Correction squadron and operator must match the authorized winch")
-
-        # Dated just before today, so it counts as brought forward and not as one of today's launches.
-        last_night = datetime.combine(today, time.min) - timedelta(seconds=1)
-        return [
-            await repos.launches.add(NewLaunch(
-                launch_number=number,
-                squadron_id=squadron_id,
-                winch_id=winch.id,
-                drum=drum,
-                timestamp=last_night,
-                operator_sn=operator_sn,
-                remarks=["corrected brought forward"],
-            ))
-            for drum, number in (("left", payload.left), ("right", payload.right))
-            if number is not None
-        ]
 
     async def _require_day_not_finished(self, repos: Repos, winch_id: int, day: date) -> None:
         if await repos.day_logs.has_finish_day(winch_id, day):

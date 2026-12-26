@@ -4,13 +4,15 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {useDayOps} from './useDayOps';
 import {DayOpsProvider} from '../providers/DayOpsProvider';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
-import {getToday, postDayLogToDb} from '../api/dayOpsClient';
+import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../api/dayOpsClient';
+import {ApiError} from '../../../core/http/fetchClient';
 import type {Today} from '../../../core/types';
-import type {DayLogResponse} from '../types';
 import {deferred} from '../../../test/deferred';
-import {makeToday} from '../../../test/today';
+import {BLOGGS, JONES, makeToday} from '../../../test/today';
 
-vi.mock('../api/dayOpsClient', () => ({getToday: vi.fn(), postDayLogToDb: vi.fn()}));
+vi.mock('../api/dayOpsClient');
+
+type Day = ReturnType<typeof useDayOps>;
 
 const MORNING = makeToday({stage: 'inspection'});
 const NOON = makeToday();
@@ -32,7 +34,6 @@ describe('useDayOps', () => {
         vi.resetAllMocks();
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.mocked(getToday).mockResolvedValue(MORNING);
-        vi.mocked(postDayLogToDb).mockResolvedValue({} as DayLogResponse);
     });
 
     it('throws error when used outside DayOpsProvider', () => {
@@ -91,36 +92,111 @@ describe('useDayOps', () => {
         expect(day.current).toMatchObject({today: NOON, loadError: null});
     });
 
-    it.each([
-        ['finishDay', (day: ReturnType<typeof useDayOps>) => day.finishDay(120.5), {type: 'finish_day', hours: 120.5}],
-        ['recordSignOn', (day: ReturnType<typeof useDayOps>) => day.recordSignOn('OP2'), {type: 'sign_on', trainee: 'OP2'}],
-        ['recordCableCheck', (day: ReturnType<typeof useDayOps>) => day.recordCableCheck(), {type: 'cable_check'}],
-    ])('%s saves, then loads the day again', async (_name, save, log) => {
+    const INSPECTION = {left: 20, right: 8, hours: 50};
+    const STEPS = [
+        ['signInspection', postInspection, (day: Day) => day.signInspection(INSPECTION), [INSPECTION]],
+        ['recordSignOn', postSignOn, (day: Day) => day.recordSignOn('OP2'), ['OP2']],
+        ['recordCableCheck', postCableCheck, (day: Day) => day.recordCableCheck(), []],
+        ['finishDay', postFinish, (day: Day) => day.finishDay(120.5), [120.5]],
+    ] as const;
+
+    it.each(STEPS)('%s sends one request and shows the day in its reply', async (_name, post, take, sent) => {
+        const reply = deferred<Today>();
+        vi.mocked(post).mockReturnValue(reply.promise);
+        const day = await renderDay();
+
+        let saved: Promise<boolean>;
+        act(() => { saved = take(day.current); });
+        expect(day.current).toMatchObject({today: MORNING, isSaving: true});
+
+        await act(async () => reply.resolve(NOON));
+        expect(await saved!).toBe(true);
+        expect(post).toHaveBeenCalledExactlyOnceWith(1, ...sent);
+        expect(day.current).toMatchObject({isSaving: false, actionError: null});
+        expect(day.current.today).toBe(NOON);
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it.each(STEPS)('%s says why it was refused, and loads the day again', async (_name, post, take) => {
+        vi.mocked(post).mockRejectedValue(new ApiError(409, 'The day has already been finished.'));
         const day = await renderDay();
         vi.mocked(getToday).mockResolvedValue(NOON);
 
-        await act(() => save(day.current));
+        await act(async () => { expect(await take(day.current)).toBe(false); });
 
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith({
-            squadron_id: '621 VGS', winch_id: 1, operator_sn: 'OP1', trainee: null, hours: null, ...log,
-        });
+        expect(day.current).toMatchObject({isSaving: false, actionError: 'The day has already been finished.'});
         expect(day.current.today).toBe(NOON);
     });
 
-    it('recordDI leaves the inspection open, because its drum corrections are sent next', async () => {
+    it('says when the server cannot be reached, without loading again', async () => {
+        vi.mocked(postFinish).mockRejectedValue(new TypeError('Failed to fetch'));
         const day = await renderDay();
-        vi.mocked(getToday).mockResolvedValue(NOON);
 
-        await act(() => day.current.recordDI(120));
+        await act(async () => { expect(await day.current.finishDay(120)).toBe(false); });
 
-        expect(postDayLogToDb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'di', hours: 120}));
-        expect(day.current.today).toBe(MORNING);
+        expect(day.current).toMatchObject({
+            today: MORNING, isSaving: false, actionError: 'The server could not be reached. Please try again.',
+        });
+        expect(getToday).toHaveBeenCalledOnce();
     });
 
-    it('passes on why something was not saved', async () => {
+    it('forgets the last error when it is closed or another step is taken', async () => {
+        vi.mocked(postFinish).mockRejectedValue(new TypeError('Failed to fetch'));
         const day = await renderDay();
-        vi.mocked(postDayLogToDb).mockRejectedValue(new Error('refused'));
+        await act(async () => { await day.current.finishDay(120); });
 
-        await expect(day.current.finishDay(1)).rejects.toThrow('refused');
+        act(() => day.current.clearActionError());
+        expect(day.current.actionError).toBeNull();
+
+        await act(async () => { await day.current.finishDay(120); });
+        vi.mocked(postFinish).mockReturnValue(new Promise(() => {}));
+        act(() => { void day.current.finishDay(120); });
+        expect(day.current.actionError).toBeNull();
+    });
+
+    it('ignores a second tap while the first is being sent', async () => {
+        const reply = deferred<Today>();
+        vi.mocked(postFinish).mockReturnValue(reply.promise);
+        const day = await renderDay();
+
+        await act(async () => {
+            void day.current.finishDay(120);
+            expect(await day.current.finishDay(120)).toBe(false);
+        });
+        expect(postFinish).toHaveBeenCalledOnce();
+
+        await act(async () => reply.resolve(NOON));
+        await act(async () => { await day.current.finishDay(121); });
+        expect(postFinish).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores a load that was sent before a step and arrives after it', async () => {
+        const day = await renderDay();
+        const older = deferred<Today>();
+        vi.mocked(getToday).mockReturnValue(older.promise);
+        vi.mocked(postCableCheck).mockResolvedValue(NOON);
+        act(() => { void day.current.reload(); });
+
+        await act(async () => { await day.current.recordCableCheck(); });
+        await act(async () => older.resolve(MORNING));
+
+        expect(day.current.today).toBe(NOON);
+    });
+
+    it.each([
+        ['keeps the launch lists when the trainee changes, as a launch may be on its way', {}, true],
+        ['replaces them on the first sign-on', {stage: 'sign_on'}, false],
+        ['replaces them on a new day', {day: '2026-09-15'}, false],
+    ] as const)('%s', async (_name, before, kept) => {
+        const old = makeToday(before);
+        vi.mocked(getToday).mockResolvedValue(old);
+        const next = makeToday({signed_on: {operator: JONES, trainee: BLOGGS}});
+        vi.mocked(postSignOn).mockResolvedValue(next);
+        const day = await renderDay();
+
+        await act(async () => { await day.current.recordSignOn('OP2'); });
+
+        expect(day.current.today).toEqual(next);
+        expect(day.current.today?.launches).toBe(kept ? old.launches : next.launches);
     });
 });

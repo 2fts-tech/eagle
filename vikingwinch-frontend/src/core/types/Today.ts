@@ -30,6 +30,13 @@ export interface BroughtForward {
     hours: number | null;
 }
 
+/** The readings entered when the inspection is signed. */
+export interface Inspection {
+    left: number;
+    right: number;
+    hours: number;
+}
+
 export interface SignedOn {
     operator: Person;
     trainee: Person | null;

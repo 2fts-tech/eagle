@@ -6,7 +6,7 @@ import {elevatedPanel, getTabButtonStyles, glowingPrimaryButtonSx} from '../../.
 
 type TraineeAssignmentPanelProps = {
     isLoading: boolean;
-    recordSignOn: (traineeSn: string | null) => Promise<unknown>;
+    recordSignOn: (traineeSn: string | null) => Promise<boolean>;
     crew: Person[];
     operatorSn: string;
     trainee: Person | null;
@@ -22,14 +22,11 @@ export const TraineeAssignmentPanel: React.FC<TraineeAssignmentPanelProps> = ({
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [focusedTraineeId, setFocusedTraineeId] = useState<string>('');
 
-    const handleConfirm = () => {
-        const traineeValue = focusedTraineeId === '' ? null : focusedTraineeId;
-        recordSignOn(traineeValue)
-            .then(() => {
-                setIsExpanded(false);
-                setFocusedTraineeId('');
-            })
-            .catch(console.error);
+    const handleConfirm = async () => {
+        if (await recordSignOn(focusedTraineeId || null)) {
+            setIsExpanded(false);
+            setFocusedTraineeId('');
+        }
     };
 
     const labelText = trainee

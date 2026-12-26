@@ -10,7 +10,7 @@ from core.errors import Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from domain.day_log.entities import DayLog
 from domain.launch.entities import Launch, NewLaunch, Repair
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
+from domain.launch.schema import LaunchCreate, RemarkCreate, RepairCreate
 from domain.launch.service import LaunchService
 from domain.operator.entities import Operator
 from domain.winch.entities import Winch
@@ -43,7 +43,7 @@ def operator(service_no: str, squadron_id: str) -> Operator:
 
 @pytest.fixture
 def launches(repos, tx):
-    """A day on which launches and corrections are both allowed."""
+    """A day on which launches are allowed."""
     saved_winches = {
         1: Winch(id=1, registration="W1", squadron_id=SQN_A), 2: Winch(id=2, registration="W2", squadron_id=SQN_B),
     }
@@ -53,7 +53,6 @@ def launches(repos, tx):
     }.get
     repos.day_logs.has_finish_day.return_value = False
     repos.day_logs.has_cable_check.return_value = True
-    repos.day_logs.latest_inspection.return_value = day_log("di")
     repos.launches.get.side_effect = {1: SAVED, 2: SAVED_B}.get
     ids = count(1)
     repos.launches.add.side_effect = lambda launch: Launch(launch_id=next(ids), **vars(launch))
@@ -129,18 +128,14 @@ async def test_every_launch_check_uses_the_utc_day(repos, launches):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("record", [
-    lambda launches: launches.create_launch(CALLER, LAUNCH),
-    lambda launches: launches.create_corrections(CALLER, LaunchCorrectionCreate(winch_id=1, left=5)),
-], ids=["launch", "correction"])
-async def test_the_winch_is_locked_before_anything_else(record, repos, tx, launches):
+async def test_the_winch_is_locked_before_anything_else(repos, tx, launches):
     """Otherwise a launch that waited for the lock would miss what it was waiting for, or have an old time."""
     calls = Mock()
     for name, repository in vars(repos).items():
         calls.attach_mock(repository, name)
     calls.clock.return_value = NOW
 
-    await record(LaunchService(tx, now=calls.clock))
+    await LaunchService(tx, now=calls.clock).create_launch(CALLER, LAUNCH)
 
     assert calls.mock_calls[0] == call.winches.lock(1)
     assert calls.clock.call_count == 1
@@ -155,99 +150,11 @@ async def test_the_time_is_the_real_utc_time_unless_told_otherwise(tx, launches)
     assert launch.timestamp.utcoffset() == timedelta(0)
 
 
-# --- Correcting the brought-forward numbers ---
-
-
-def correction(drum: str, number: int, **changes) -> NewLaunch:
-    new = NewLaunch(launch_number=number, squadron_id=SQN_A, winch_id=1, drum=drum,
-                    timestamp=datetime(2026, 6, 5, 23, 59, 59), operator_sn="OP-A", remarks=["corrected brought forward"])
-    return replace(new, **changes)
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("times", [1, 2])
-@pytest.mark.parametrize(("numbers", "saved"), [
-    ({"left": 50, "right": 80}, [correction("left", 50), correction("right", 80)]),
-    ({"left": 0}, [correction("left", 0)]),
-    ({"right": 0}, [correction("right", 0)]),
-])
-async def test_each_corrected_drum_is_saved_as_the_last_launch_of_yesterday(numbers, saved, times, repos, tx, launches):
-    tx.times = times  # a database that retries runs it all again
-
-    created = await launches.create_corrections(CALLER, LaunchCorrectionCreate(winch_id=1, **numbers))
-
-    first_id = created[0].launch_id
-    assert created == [Launch(launch_id=first_id + i, **vars(new)) for i, new in enumerate(saved)]
-    assert repos.launches.add.await_args_list == [call(new) for new in saved] * times
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("given", "used"), [
-    ({}, {"operator_sn": "OP-A2"}),
-    ({"squadron_id": "", "operator_sn": ""}, {"operator_sn": "OP-A2"}),
-    ({"squadron_id": "  ", "operator_sn": "  "}, {"operator_sn": "OP-A2"}),
-    ({"squadron_id": " A VGS ", "operator_sn": " OP-A "}, {"operator_sn": "OP-A"}),
-])
-async def test_a_correction_falls_back_to_who_signed_the_inspection(given, used, repos, launches):
-    repos.day_logs.latest_inspection.return_value = day_log("di", operator_sn="OP-A2")
-
-    [created] = await launches.create_corrections(BYPASS, LaunchCorrectionCreate(winch_id=1, left=5, **given))
-
-    assert created == Launch(launch_id=1, **vars(correction("left", 5, **used)))
-    repos.day_logs.latest_inspection.assert_awaited_once_with(1, DAY)
-
-
-@pytest.mark.asyncio
-async def test_a_corrections_own_squadron_is_used_over_the_inspections(repos, launches):
-    repos.day_logs.latest_inspection.return_value = day_log("di", squadron_id=SQN_B)
-
-    [created] = await launches.create_corrections(
-        CALLER, LaunchCorrectionCreate(winch_id=1, left=5, squadron_id=SQN_A),
-    )
-
-    assert created.squadron_id == SQN_A
-
-
-MISSING = "Missing squadron_id or operator_sn for launch correction"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("principal", "winch_id", "finished", "inspection", "error", "message"), [
-    pytest.param(CALLER, 99, True, None, NotFound, "Winch not found", id="winch-missing"),
-    pytest.param(CALLER, 2, True, None, Forbidden, WINCH_REFUSED, id="winch-refused"),
-    pytest.param(CALLER, 1, True, None, RuleViolation, FINISHED, id="day-finished"),
-    pytest.param(CALLER, 1, False, None, RuleViolation,
-                 "A signed Daily Inspection (DI) for this winch on today's date is required before recording corrections",
-                 id="no-inspection"),
-    pytest.param(CALLER, 1, False, {"squadron_id": SQN_B, "operator_sn": ""}, RuleViolation, MISSING, id="no-operator"),
-    pytest.param(CALLER, 1, False, {"squadron_id": "", "operator_sn": "OP-A2"}, RuleViolation, MISSING, id="no-squadron"),
-    pytest.param(CALLER, 1, False, {"squadron_id": SQN_B, "operator_sn": "OP-A2"}, Forbidden,
-                 "Operator does not match the authenticated user", id="operator-refused"),
-    pytest.param(CALLER, 1, False, {"squadron_id": SQN_B}, Forbidden,
-                 "Correction squadron and operator must match the authorized winch", id="squadron"),
-    # Only a caller that bypasses the operator check can get this far.
-    pytest.param(BYPASS, 1, False, {"operator_sn": "OP-B"}, Forbidden,
-                 "Correction squadron and operator must match the authorized winch", id="operator-squadron"),
-])
-async def test_correction_refusals_run_in_order(principal, winch_id, finished, inspection, error, message, repos, launches):
-    repos.day_logs.has_finish_day.return_value = finished
-    repos.day_logs.latest_inspection.return_value = inspection and day_log("di", **inspection)
-
-    await assert_refused(
-        launches.create_corrections(principal, LaunchCorrectionCreate(winch_id=winch_id, left=5)), error, message,
-    )
-    repos.launches.add.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("record", [
-    lambda launches: launches.create_launch(CALLER, LAUNCH),
-    lambda launches: launches.create_corrections(CALLER, LaunchCorrectionCreate(winch_id=1, left=5)),
-], ids=["launch", "correction"])
-async def test_nothing_is_recorded_once_someone_else_signs_on(record, repos, launches):
+async def test_nothing_is_recorded_once_someone_else_signs_on(repos, launches):
     repos.day_logs.current_sign_on.return_value = day_log("sign_on", operator_sn="OP-A2")
 
-    await assert_refused(record(launches), Forbidden, "Another operator has signed on to this winch")
+    await assert_refused(launches.create_launch(CALLER, LAUNCH), Forbidden, "Another operator has signed on to this winch")
     repos.day_logs.current_sign_on.assert_awaited_once_with(1, DAY)
 
 

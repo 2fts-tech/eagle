@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Today } from '../../../core/types';
+import type { Inspection, Today } from '../../../core/types';
 
 export interface DayOpsContextType {
     /** Null until the first load succeeds. A failed reload keeps the last one. */
@@ -7,11 +7,16 @@ export interface DayOpsContextType {
     loadError: string | null;
     /** Never throws. A failure is in `loadError`. */
     reload: () => Promise<void>;
-    finishDay: (hours: number) => Promise<void>;
-    recordSignOn: (traineeSn: string | null) => Promise<void>;
-    /** Does not reload, because the drum corrections are sent after it. */
-    recordDI: (hours: number) => Promise<void>;
-    recordCableCheck: () => Promise<void>;
+    /** True while a step is being sent. Another one is ignored until then. */
+    isSaving: boolean;
+    /** Why the last step was not saved. */
+    actionError: string | null;
+    clearActionError: () => void;
+    /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
+    signInspection: (inspection: Inspection) => Promise<boolean>;
+    recordSignOn: (traineeSn: string | null) => Promise<boolean>;
+    recordCableCheck: () => Promise<boolean>;
+    finishDay: (hours: number) => Promise<boolean>;
 }
 
 export const DayOpsContext = createContext<DayOpsContextType | null>(null);
