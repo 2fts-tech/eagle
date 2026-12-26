@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from core.errors import DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
 from database.session import get_db, ping
 from domain.day_log.router import router as day_log_router
+from domain.home.router import router as home_router
 from domain.launch.router import router as launch_router
 from domain.operator.router import router as operator_router
 from domain.winch.router import router as winch_router
@@ -73,6 +74,7 @@ async def health(db=Depends(get_db)):
     return {"status": "ok"}
 
 app.include_router(day_log_router)
+app.include_router(home_router)
 app.include_router(launch_router)
 app.include_router(operator_router)
 app.include_router(winch_router)

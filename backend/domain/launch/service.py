@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 
+from core.clock import utc_now
 from core.errors import Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from database.transaction import TransactionRunner
@@ -11,16 +12,12 @@ from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCre
 from domain.repositories import Repos
 
 
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 class LaunchService:
     """Recording a launch or correction locks the winch first, so nothing else can be recorded or
     finished meanwhile. The clock is read after the lock, which keeps times in the same order as numbers.
     """
 
-    def __init__(self, tx: TransactionRunner[Repos], now: Callable[[], datetime] = _utc_now):
+    def __init__(self, tx: TransactionRunner[Repos], now: Callable[[], datetime] = utc_now):
         self._tx = tx
         self._now = now
         self._authz = AuthorizationService()

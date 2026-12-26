@@ -6,6 +6,7 @@ import {useLaunchOps} from './useLaunchOps';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
 import {postLaunchToDb, removeLaunchFromDb} from '../api/launchClient';
 import type {LaunchResponse} from '../types';
+import {deferred} from '../../../test/deferred';
 
 vi.mock('../api/launchClient', () => ({
     postLaunchToDb: vi.fn(),
@@ -61,16 +62,6 @@ const launchResponse = (launchId: number, drum: 'left' | 'right'): LaunchRespons
     winch_id: 1,
     remarks: null,
 });
-
-const deferred = <T,>() => {
-    let resolve!: (value: T) => void;
-    let reject!: (reason: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return {promise, resolve, reject};
-};
 
 describe('useLaunchOps', () => {
     beforeEach(() => {

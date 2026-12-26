@@ -12,6 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.principal import Principal
 from dependencies import get_operator_service
+from domain.operator.entities import Operator
 from domain.operator.service import OperatorService
 
 
@@ -65,10 +66,10 @@ def _clerk_config() -> dict[str, str]:
     }
 
 
-async def get_current_principal(
+async def get_token_subject(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    operators: OperatorService = Depends(get_operator_service),
-) -> Principal:
+) -> str:
+    """The Clerk user a request's token belongs to."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -123,7 +124,25 @@ async def get_current_principal(
             detail="Authenticated token is missing its subject",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    operator = await operators.resolve(subject)
+    return subject
+
+
+async def get_current_principal(
+    subject: str = Depends(get_token_subject),
+    operators: OperatorService = Depends(get_operator_service),
+) -> Principal:
+    return _principal(subject, await operators.resolve(subject))
+
+
+async def get_refreshed_principal(
+    subject: str = Depends(get_token_subject),
+    operators: OperatorService = Depends(get_operator_service),
+) -> Principal:
+    """For GET /home, so a change made in Clerk applies the next time the app is opened."""
+    return _principal(subject, await operators.refresh(subject))
+
+
+def _principal(subject: str, operator: Operator) -> Principal:
     return Principal(
         subject=subject,
         squadron_id=operator.squadron_id,

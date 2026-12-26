@@ -1,7 +1,9 @@
-import {render, screen, waitFor} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import App from './App';
-import {getCurrentOperator} from '../core/http/operatorsClient.ts';
+import {getHome} from '../core/http/homeClient.ts';
+import type {Home} from '../core/types';
+import {deferred} from '../test/deferred';
 import {setApiTokenProvider} from '../core/http/fetchClient';
 
 const mockUseUser = vi.fn();
@@ -24,8 +26,12 @@ vi.mock('@clerk/react', () => ({
 vi.mock('../core/http/fetchClient', () => ({setApiTokenProvider: vi.fn()}));
 
 vi.mock('./WinchOpsPage', () => ({
-    WinchOpsPage: ({squadronId, operatorSn}: { squadronId: string; operatorSn: string }) => (
-        <div data-testid="winch-ops-page">{squadronId} - {operatorSn}</div>
+    WinchOpsPage: ({home, reloadHome}: { home: Home; reloadHome: () => Promise<void> }) => (
+        <div data-testid="winch-ops-page">
+            {home.operator.squadron_id} - {home.operator.service_no}
+            {home.winches.map(winch => <span key={winch.id}>{winch.id} {winch.status}</span>)}
+            <button onClick={() => { reloadHome().catch(() => {}); }}>Reload</button>
+        </div>
     )
 }));
 
@@ -33,9 +39,14 @@ vi.mock('./LoginPage', () => ({
     LoginPage: () => <div data-testid="login-page">Clerk Login Page</div>
 }));
 
-vi.mock('../core/http/operatorsClient.ts', () => ({
-    getCurrentOperator: vi.fn(),
+vi.mock('../core/http/homeClient.ts', () => ({
+    getHome: vi.fn(),
 }));
+
+const homeOf = (serviceNo: string, status: Home['winches'][number]['status'] = 'default'): Home => ({
+    operator: {service_no: serviceNo, name: 'Joe Bloggs', squadron_id: '123 VGS'},
+    winches: [{id: 1, registration: 'W1', status}],
+});
 
 describe('App', () => {
     beforeEach(() => {
@@ -67,11 +78,7 @@ describe('App', () => {
     });
 
     it('opens the operational app for the authenticated operator returned by the API', async () => {
-        vi.mocked(getCurrentOperator).mockResolvedValue({
-            service_no: 'OFF-1001',
-            name: 'Joe Bloggs',
-            squadron_id: '123 VGS',
-        });
+        vi.mocked(getHome).mockResolvedValue(homeOf('OFF-1001'));
         mockUseUser.mockReturnValue({
             isLoaded: true,
             isSignedIn: true,
@@ -81,12 +88,12 @@ describe('App', () => {
         render(<App/>);
         expect(await screen.findByTestId('winch-ops-page')).toBeInTheDocument();
         expect(screen.getByText('123 VGS - OFF-1001')).toBeInTheDocument();
-        expect(getCurrentOperator).toHaveBeenCalledOnce();
+        expect(getHome).toHaveBeenCalledOnce();
         expect(screen.queryByText('Select an Operator')).not.toBeInTheDocument();
     });
 
     it('shows an account mapping error when the authenticated user is not an operator', async () => {
-        vi.mocked(getCurrentOperator).mockRejectedValue(new Error('not mapped'));
+        vi.mocked(getHome).mockRejectedValue(new Error('not mapped'));
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         mockUseUser.mockReturnValue({
             isLoaded: true,
@@ -101,26 +108,8 @@ describe('App', () => {
     });
 
     it('clears the previous operator while a new account is resolving', async () => {
-        const firstOperator = Promise.resolve({
-            service_no: 'OFF-1001',
-            name: 'Joe Bloggs',
-            squadron_id: '123 VGS',
-        });
-        let resolveSecondOperator: ((operator: {
-            service_no: string;
-            name: string;
-            squadron_id: string;
-        }) => void) | undefined;
-        const secondOperator = new Promise<{
-            service_no: string;
-            name: string;
-            squadron_id: string;
-        }>((resolve) => {
-            resolveSecondOperator = resolve;
-        });
-        vi.mocked(getCurrentOperator)
-            .mockReturnValueOnce(firstOperator)
-            .mockReturnValueOnce(secondOperator);
+        const second = deferred<Home>();
+        vi.mocked(getHome).mockResolvedValueOnce(homeOf('OFF-1001')).mockReturnValueOnce(second.promise);
 
         mockUseUser.mockReturnValue({
             isLoaded: true,
@@ -141,11 +130,30 @@ describe('App', () => {
         await waitFor(() => expect(screen.queryByText('123 VGS - OFF-1001')).not.toBeInTheDocument());
         expect(screen.getByText('Loading operator profile...')).toBeInTheDocument();
 
-        resolveSecondOperator?.({
-            service_no: 'OFF-1002',
-            name: 'Sarah Jenkins',
-            squadron_id: '123 VGS',
-        });
+        second.resolve(homeOf('OFF-1002'));
         expect(await screen.findByText('123 VGS - OFF-1002')).toBeInTheDocument();
+    });
+
+    it('keeps the page open while home reloads, and if the reload fails', async () => {
+        const reload = deferred<Home>();
+        vi.mocked(getHome)
+            .mockResolvedValueOnce(homeOf('OFF-1001'))
+            .mockReturnValueOnce(reload.promise)
+            .mockRejectedValueOnce(new Error('offline'));
+        mockUseUser.mockReturnValue({isLoaded: true, isSignedIn: true, user: {id: 'user_123'}});
+        render(<App/>);
+        const page = await screen.findByTestId('winch-ops-page');
+
+        fireEvent.click(screen.getByText('Reload'));
+        expect(screen.getByTestId('winch-ops-page')).toBe(page);
+        expect(screen.getByText('1 default')).toBeInTheDocument();
+
+        reload.resolve(homeOf('OFF-1001', 'in_use'));
+        expect(await screen.findByText('1 in_use')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('Reload'));
+        await waitFor(() => expect(getHome).toHaveBeenCalledTimes(3));
+        expect(screen.getByTestId('winch-ops-page')).toBe(page);
+        expect(screen.getByText('1 in_use')).toBeInTheDocument();
     });
 });

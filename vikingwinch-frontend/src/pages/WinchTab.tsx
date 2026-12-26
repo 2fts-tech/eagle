@@ -15,7 +15,6 @@ import {TraineeWing} from '../features/trainee-ops/components/TraineeWing.tsx';
 import {TraineeAssignmentPanel} from '../features/trainee-ops/components/TraineeAssignmentPanel.tsx';
 import {SkylogValues} from '../features/day-ops/components/SkylogValues';
 
-import {WinchSelectPanel} from '../features/winch-ops/components/WinchSelectPanel';
 import {SignOnPanel} from '../features/day-ops/components/SignOnPanel.tsx';
 import {DailyInspectionPanel} from '../features/winch-ops/components/DailyInspectionPanel';
 import {getDayLog} from '../features/day-ops/api/dayOpsClient.ts';
@@ -30,42 +29,24 @@ import type {OperatorRead} from '../core/types';
 import {appBackgroundSx, wingDockSx} from '../themes/styles.ts';
 
 interface WinchTabProps {
-    tabId: string;
     squadronId: string;
     operatorSn: string;
-    winchId: number | null;
-    openWinchIds: number[];
-    onWinchSelect: (tabId: string, winchId: number) => void;
+    winchId: number;
 }
 
 interface WinchTabContentProps {
-    tabId: string;
-    openWinchIds: number[];
-    onWinchSelect: (tabId: string, winchId: number) => void;
     onSessionStatusResolved: (status: 'open' | 'closed') => void;
 }
 
-const WinchTabContent = ({
-                             tabId,
-                             openWinchIds,
-                             onWinchSelect,
-                             onSessionStatusResolved,
-                         }: WinchTabContentProps) => {
+const WinchTabContent = ({onSessionStatusResolved}: WinchTabContentProps) => {
     const {squadronId, winchId, operatorSn, status} = useSessionIdentity();
     const {hydrateHistory, derived, addRemarkToState, leftHistory, rightHistory} = useLaunchOps();
     const {traineeSn, activeLauncherSn, setActiveLauncher, setTrainee} = useTraineeOps();
     const {recordDI, recordSignOn, recordCableCheck} = useDayOps();
-    const [view, setView] = useState<TabView>(() => (winchId ? 'loading' : 'select_winch'));
-    const [prevWinchId, setPrevWinchId] = useState(winchId);
+    const [view, setView] = useState<TabView>('loading');
     const [cableCheckCompleted, setCableCheckCompleted] = useState(false);
     const [diHours, setDiHours] = useState<number | null>(null);
     const [finishHours, setFinishHours] = useState<number | null>(null);
-    if (winchId !== prevWinchId) {
-        setPrevWinchId(winchId);
-        setView(winchId ? 'loading' : 'select_winch');
-        setCableCheckCompleted(false);
-    }
-
     const [lastOperatorSn, setLastOperatorSn] = useState<string | null>(null);
     const [lastTraineeSn, setLastTraineeSn] = useState<string | null>(null);
     const [wingOpen, setWingOpen] = useState(false);
@@ -197,14 +178,6 @@ const WinchTabContent = ({
         switch (view) {
             case 'loading':
                 return null;
-            case 'select_winch':
-                return (
-                    <WinchSelectPanel
-                        squadronId={squadronId}
-                        onSelectWinch={(newWinchId) => onWinchSelect(tabId, newWinchId)}
-                        openWinchIds={openWinchIds}
-                    />
-                );
             case 'inspection':
                 return (
                     <DailyInspectionPanel
@@ -310,74 +283,35 @@ const WinchTabContent = ({
     );
 };
 
-const WinchTabInner = ({
-    tabId,
-    openWinchIds,
-    onWinchSelect,
-    onSessionStatusResolved,
-}: WinchTabContentProps) => {
+const WinchTabInner = ({onSessionStatusResolved}: WinchTabContentProps) => {
     const { traineeSn, activeLauncherSn } = useTraineeOps();
     return (
         <LaunchOpsProvider traineeSn={traineeSn} activeLauncherSn={activeLauncherSn}>
-            <WinchTabContent
-                tabId={tabId}
-                openWinchIds={openWinchIds}
-                onWinchSelect={onWinchSelect}
-                onSessionStatusResolved={onSessionStatusResolved}
-            />
+            <WinchTabContent onSessionStatusResolved={onSessionStatusResolved}/>
         </LaunchOpsProvider>
     );
 };
 
-export const WinchTab = (props: WinchTabProps) => {
-    const [sessionStatus, setSessionStatus] = useState<SessionStatus>(() =>
-        props.winchId !== null
-            ? { status: 'hydrating', winchId: props.winchId }
-            : { status: 'unselected' }
-    );
-    const [prevWinchId, setPrevWinchId] = useState(props.winchId);
-
-    if (props.winchId !== prevWinchId) {
-        setPrevWinchId(props.winchId);
-        setSessionStatus(
-            props.winchId !== null
-                ? { status: 'hydrating', winchId: props.winchId }
-                : { status: 'unselected' }
-        );
-    }
+export const WinchTab = ({squadronId, operatorSn, winchId}: WinchTabProps) => {
+    const [sessionStatus, setSessionStatus] = useState<SessionStatus>({ status: 'hydrating', winchId });
 
     const handleSessionStatusResolved = useCallback((status: 'open' | 'closed') => {
-        if (props.winchId !== null) {
-            setSessionStatus({ status, winchId: props.winchId });
-        }
-    }, [props.winchId]);
+        setSessionStatus({ status, winchId });
+    }, [winchId]);
 
     const handleDayFinished = useCallback(() => {
-        if (props.winchId !== null) {
-            setSessionStatus({ status: 'closed', winchId: props.winchId });
-        }
-    }, [props.winchId]);
-
-    const { onWinchSelect } = props;
-    const handleWinchSelect = useCallback((tabId: string, newWinchId: number) => {
-        setSessionStatus({ status: 'hydrating', winchId: newWinchId });
-        onWinchSelect(tabId, newWinchId);
-    }, [onWinchSelect]);
+        setSessionStatus({ status: 'closed', winchId });
+    }, [winchId]);
 
     return (
         <SessionIdentityProvider
-            squadronId={props.squadronId}
-            operatorSn={props.operatorSn}
+            squadronId={squadronId}
+            operatorSn={operatorSn}
             status={sessionStatus}
         >
             <DayOpsProvider onDayFinished={handleDayFinished}>
                 <TraineeOpsProvider>
-                    <WinchTabInner
-                        tabId={props.tabId}
-                        openWinchIds={props.openWinchIds}
-                        onWinchSelect={handleWinchSelect}
-                        onSessionStatusResolved={handleSessionStatusResolved}
-                    />
+                    <WinchTabInner onSessionStatusResolved={handleSessionStatusResolved}/>
                 </TraineeOpsProvider>
             </DayOpsProvider>
         </SessionIdentityProvider>

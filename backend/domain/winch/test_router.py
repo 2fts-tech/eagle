@@ -47,49 +47,6 @@ async def test_get_bf_info(setup_data):
     assert data["left"] is None
 
 @pytest.mark.asyncio
-async def test_get_winch_statuses_for_squadron_uses_current_day_priority(setup_data, db_session):
-    db_session.add_all([
-        Winch(id=2, registration="VX002", squadron_id="123 VGS"),
-        Winch(id=3, registration="VX003", squadron_id="123 VGS"),
-        Winch(id=4, registration="VX004", squadron_id="123 VGS"),
-        Day_Log(
-            squadron_id="123 VGS", winch_id=1, type="di",
-            operator_sn="123456", timestamp=datetime.now(timezone.utc),
-        ),
-        Day_Log(
-            squadron_id="123 VGS", winch_id=1, type="finish_day",
-            operator_sn="123456", timestamp=datetime.now(timezone.utc),
-        ),
-        Day_Log(
-            squadron_id="123 VGS", winch_id=2, type="di",
-            operator_sn="123456", timestamp=datetime.now(timezone.utc),
-        ),
-        Day_Log(
-            squadron_id="123 VGS", winch_id=4, type="sign_on",
-            operator_sn="123456", timestamp=datetime.now(timezone.utc),
-        ),
-        Day_Log(
-            squadron_id="123 VGS", winch_id=3, type="finish_day",
-            operator_sn="123456", timestamp=datetime.now(timezone.utc) - timedelta(days=1),
-        ),
-    ])
-    await db_session.commit()
-
-    today = date.today().isoformat()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/squadrons/123%20VGS/winch_status?day={today}")
-
-    assert response.status_code == 200
-    statuses = {item["id"]: item["status"] for item in response.json()}
-    assert statuses == {
-        1: "day_finished",
-        2: "di_complete",
-        3: "default",
-        4: "in_use",
-    }
-
-
-@pytest.mark.asyncio
 async def test_create_day_log_rollback(db_session):
     # Setup test winch
     await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn2')"))

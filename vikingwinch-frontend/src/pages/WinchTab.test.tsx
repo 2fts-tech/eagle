@@ -50,13 +50,6 @@ vi.mock('../features/day-ops/components/SignOnPanel.tsx', () => ({
         </div>
     ),
 }));
-vi.mock('../features/winch-ops/components/WinchSelectPanel', () => ({
-    WinchSelectPanel: ({ onSelectWinch }: { onSelectWinch: (winchId: number) => void }) => (
-        <div data-testid="winch-select">
-            <button onClick={() => onSelectWinch(1)}>Select Winch</button>
-        </div>
-    ),
-}));
 vi.mock('../features/trainee-ops/components/TraineeWing.tsx', () => ({
     TraineeWing: ({ children }: { children?: React.ReactNode }) => (
         <div data-testid="trainee-wing">{children}</div>
@@ -98,42 +91,12 @@ describe('WinchTab', () => {
         vi.mocked(getOperatorsForSquadron).mockResolvedValue([]);
     });
 
-    it('renders WinchSelectPanel initially if winchId is null', async () => {
-        const onWinchSelectMock = vi.fn();
-
-        render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={null}
-                openWinchIds={[]}
-                onWinchSelect={onWinchSelectMock}
-            />
-        );
-
-        expect(screen.getByTestId('winch-select')).toBeInTheDocument();
-
-        await act(async () => {
-            fireEvent.click(screen.getByText('Select Winch'));
-        });
-
-        expect(onWinchSelectMock).toHaveBeenCalledWith('1', 1);
-    });
-
     it('renders DailyInspectionPanel when no DI exists today', async () => {
         vi.mocked(getDayLog).mockResolvedValue([]);
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -159,14 +122,7 @@ describe('WinchTab', () => {
         vi.mocked(postLaunchCorrections).mockResolvedValue(mockCorrectionsResponse);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -191,14 +147,7 @@ describe('WinchTab', () => {
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -237,14 +186,7 @@ describe('WinchTab', () => {
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -280,14 +222,7 @@ describe('WinchTab', () => {
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -344,14 +279,7 @@ describe('WinchTab', () => {
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {
@@ -393,14 +321,7 @@ describe('WinchTab', () => {
         vi.mocked(getLaunches).mockResolvedValue([]);
 
         render(
-            <WinchTab
-                tabId="1"
-                squadronId="123 VGS"
-                operatorSn="OFF-1001"
-                winchId={1}
-                openWinchIds={[]}
-                onWinchSelect={vi.fn()}
-            />
+            <WinchTab squadronId="123 VGS" operatorSn="OFF-1001" winchId={1}/>
         );
 
         await waitFor(() => {

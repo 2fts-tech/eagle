@@ -1,5 +1,7 @@
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import date, datetime
 
+from core.clock import utc_now
 from core.errors import Forbidden
 from core.principal import Principal
 from database.transaction import TransactionRunner
@@ -10,8 +12,9 @@ from domain.repositories import Repos
 
 
 class DayLogService:
-    def __init__(self, tx: TransactionRunner[Repos]):
+    def __init__(self, tx: TransactionRunner[Repos], now: Callable[[], datetime] = utc_now):
         self._tx = tx
+        self._now = now
         self._authz = AuthorizationService()
 
     async def create(self, principal: Principal, winch_id: int, payload: DayLogCreate) -> DayLog:
@@ -26,7 +29,7 @@ class DayLogService:
         if payload.squadron_id != winch.squadron_id or operator.squadron_id != winch.squadron_id:
             raise Forbidden("Day-log squadron and operator must match the authorized winch")
         return await repos.day_logs.add(
-            NewDayLog(**payload.model_dump(), winch_id=winch_id, timestamp=datetime.now(timezone.utc))
+            NewDayLog(**payload.model_dump(), winch_id=winch_id, timestamp=self._now())
         )
 
     async def _list_for_day(self, repos: Repos, principal: Principal, winch_id: int, day: date) -> list[DayLog]:

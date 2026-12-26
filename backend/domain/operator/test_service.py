@@ -1,4 +1,4 @@
-"""Signing in, and who may read which operators. No database needed."""
+"""Signing in, and listing a squadron's operators. No database needed."""
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
@@ -19,13 +19,13 @@ NEW_JANE = NewOperator(
 
 @pytest.fixture
 def sign_in(repos, tx):
-    """Sign in as user_1, with this reply from Clerk."""
+    """Open the app as user_1, with this reply from Clerk."""
     repos.squadrons.exists.return_value = True
 
-    async def resolve(profile: ClerkOperator = PROFILE) -> Operator:
-        return await OperatorService(tx, AsyncMock(return_value=profile)).resolve("user_1")
+    async def refresh(profile: ClerkOperator = PROFILE) -> Operator:
+        return await OperatorService(tx, AsyncMock(return_value=profile)).refresh("user_1")
 
-    return resolve
+    return refresh
 
 
 def link(repos, linked: Operator | None, *others: Operator) -> None:
@@ -102,10 +102,31 @@ async def test_no_transaction_starts_when_clerk_fails():
     clerk = AsyncMock(side_effect=ServiceUnavailable("Clerk is unavailable"))
 
     with pytest.raises(ServiceUnavailable, match="^Clerk is unavailable$"):
-        await OperatorService(tx, clerk).resolve("user_1")
+        await OperatorService(tx, clerk).refresh("user_1")
 
     clerk.assert_awaited_once_with("user_1")
     tx.run.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_known_user_is_resolved_without_asking_clerk(repos, tx):
+    link(repos, JANE)
+    clerk = AsyncMock()
+
+    assert await OperatorService(tx, clerk).resolve("user_1") == JANE
+    clerk.assert_not_awaited()
+    assert_nothing_written(repos)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_user_is_resolved_by_asking_clerk(repos, tx):
+    repos.squadrons.exists.return_value = True
+    repos.operators.add.return_value = JANE
+    clerk = AsyncMock(return_value=PROFILE)
+
+    assert await OperatorService(tx, clerk).resolve("user_1") == JANE
+    clerk.assert_awaited_once_with("user_1")
+    repos.operators.add.assert_awaited_once_with(NEW_JANE)
 
 
 @pytest.mark.asyncio
@@ -117,7 +138,7 @@ async def test_a_repeated_transaction_adds_the_same_operator(repos, tx, sign_in)
     assert [call.args for call in repos.operators.add.await_args_list] == [(NEW_JANE,), (NEW_JANE,)]
 
 
-# --- Reading operators ---
+# --- Listing operators ---
 
 CALLER = Principal(subject="user_1", squadron_id="A VGS", operator_sn="OP-1")
 
@@ -125,36 +146,6 @@ CALLER = Principal(subject="user_1", squadron_id="A VGS", operator_sn="OP-1")
 @pytest.fixture
 def operators(tx):
     return OperatorService(tx, fetch_clerk_operator=None)
-
-
-@pytest.mark.asyncio
-async def test_callers_can_read_themselves_with_one_lookup(repos, operators):
-    link(repos, JANE)
-
-    assert await operators.get_me(CALLER) == JANE
-    repos.operators.get.assert_awaited_once_with("OP-1")
-    assert await operators.get(CALLER, "OP-1") == JANE
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("service_no", "error", "message"), [
-    ("OP-2", Forbidden, "Operator does not match the authenticated user"),
-    ("GHOST", NotFound, "Operator not found"),
-])
-async def test_callers_cannot_read_anyone_else(service_no, error, message, repos, operators):
-    link(repos, JANE, replace(JANE, service_no="OP-2"))
-
-    with pytest.raises(error, match=f"^{message}$"):
-        await operators.get(CALLER, service_no)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("operator_sn", [None, ""])
-async def test_a_caller_with_no_operator_number_has_no_operator(operator_sn, repos, operators):
-    with pytest.raises(Forbidden, match="^Authenticated user is not mapped to an operator$"):
-        await operators.get_me(replace(CALLER, operator_sn=operator_sn))
-
-    repos.operators.get.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 import auth
-from auth import Principal, get_current_principal
+from auth import Principal, get_current_principal, get_refreshed_principal
 from database.session import get_db
 from domain.day_log.model import Day_Log
 from domain.launch.model import Launch
@@ -37,7 +37,6 @@ OUTAGE = "Database temporarily unavailable; retry shortly."
 
 OP_A = {"service_no": "OP-A", "name": "Operator OP-A", "squadron_id": SQN_A, "qualification_level": "operator"}
 OP_A2 = {**OP_A, "service_no": "OP-A2", "name": "Operator OP-A2"}
-WINCH_1 = {"id": 1, "registration": "W1", "squadron_id": SQN_A}
 
 
 @pytest_asyncio.fixture
@@ -119,12 +118,6 @@ WINCH_READS = [
     "/launches?winch_id={winch}&day=" + DAY,
 ]
 
-SQUADRON_READS = [
-    "/squadrons/{squadron}/operators",
-    "/squadrons/{squadron}/winches",
-    "/squadrons/{squadron}/winch_status?day=" + DAY,
-]
-
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", WINCH_READS)
@@ -139,23 +132,39 @@ async def test_winch_read_refuses_another_squadrons_winch(path, world):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", SQUADRON_READS)
-async def test_squadron_read_refuses_another_squadron(path, world):
-    assert_refused(await call("GET", path.format(squadron=SQN_B)), 403, SQUADRON_REFUSED)
+async def test_operator_list_refusals(world):
+    path = "/squadrons/{}/operators"
+    assert_refused(await call("GET", path.format(SQN_B)), 403, SQUADRON_REFUSED)
+
+    sign_in(squadron_id=SQN_MISSING)
+    assert_refused(await call("GET", path.format(SQN_MISSING)), 404, "Squadron not found")
+
+    sign_in(squadron_id=SQN_EMPTY)
+    assert_refused(await call("GET", path.format(SQN_EMPTY)), 404, "Operators not found")
+
+
+# --- Home ---
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("path", "nothing_there"), [
-    ("/squadrons/{squadron}/operators", "Operators not found"),
-    ("/squadrons/{squadron}/winches", "Winches not found"),
-    ("/squadrons/{squadron}/winch_status?day=" + DAY, "Winches not found"),
-])
-async def test_squadron_list_says_what_is_missing(path, nothing_there, world):
-    sign_in(squadron_id=SQN_MISSING)
-    assert_refused(await call("GET", path.format(squadron=SQN_MISSING)), 404, "Squadron not found")
+async def test_home_shows_the_operator_and_how_far_each_of_their_winches_has_got(world):
+    now = datetime.now(timezone.utc)
+    world.add_all([Winch(id=winch_id, registration=f"W{winch_id}", squadron_id=SQN_A) for winch_id in (3, 4, 5)])
+    await seed_log(world, 1, winch_id=3, type="di", timestamp=now)
+    await seed_log(world, 2, winch_id=4, type="di", timestamp=now)
+    await seed_log(world, 3, winch_id=4, type="sign_on", timestamp=now)
+    await seed_log(world, 4, winch_id=5, type="finish_day", timestamp=now)
+    await seed_log(world, 5, winch_id=1, type="finish_day", timestamp=now - timedelta(days=1))
+    await seed_log(world, 6, winch_id=2, type="di", timestamp=now, squadron_id=SQN_B)
 
-    sign_in(squadron_id=SQN_EMPTY)
-    assert_refused(await call("GET", path.format(squadron=SQN_EMPTY)), 404, nothing_there)
+    response = await call("GET", "/home")
+
+    assert (response.status_code, response.json()) == (200, {"operator": OP_A, "winches": [
+        {"id": 1, "registration": "W1", "status": "default"},
+        {"id": 3, "registration": "W3", "status": "di_complete"},
+        {"id": 4, "registration": "W4", "status": "in_use"},
+        {"id": 5, "registration": "W5", "status": "day_finished"},
+    ]})
 
 
 # --- Launches ---
@@ -311,25 +320,6 @@ async def test_day_log_operator_must_be_in_the_winchs_squadron(world):
 
 
 @pytest.mark.asyncio
-async def test_operator_can_read_themselves(world):
-    response = await call("GET", "/operators/me")
-
-    assert (response.status_code, response.json()) == (200, OP_A)
-
-
-@pytest.mark.asyncio
-async def test_operator_refusals(world):
-    sign_in(operator_sn=None)
-    assert_refused(await call("GET", "/operators/me"), 403, "Authenticated user is not mapped to an operator")
-
-    sign_in(squadron_id=SQN_B)
-    assert_refused(await call("GET", "/operators/me"), 403, "Operator is outside your authorized squadron")
-
-    sign_in(operator_sn="NOBODY")
-    assert_refused(await call("GET", "/operators/me"), 404, "Operator not found")
-
-
-@pytest.mark.asyncio
 async def test_operators_are_listed_for_a_squadron(world):
     response = await call("GET", f"/squadrons/{SQN_A}/operators")
 
@@ -341,14 +331,10 @@ async def test_operators_are_listed_for_a_squadron(world):
 
 
 @pytest.mark.asyncio
-async def test_winch_reads(world):
-    one = await call("GET", "/winches/1")
-    listed = await call("GET", f"/squadrons/{SQN_A}/winches")
-    statuses = await call("GET", f"/squadrons/{SQN_A}/winch_status?day={DAY}")
+async def test_winch_read(world):
+    response = await call("GET", "/winches/1")
 
-    assert (one.status_code, one.json()) == (200, WINCH_1)
-    assert (listed.status_code, listed.json()) == (200, [WINCH_1])
-    assert (statuses.status_code, statuses.json()) == (200, [{**WINCH_1, "status": "default"}])
+    assert (response.status_code, response.json()) == (200, {"id": 1, "registration": "W1", "squadron_id": SQN_A})
 
 
 @pytest.mark.asyncio
@@ -408,7 +394,8 @@ CLERK_PROFILE = {
 @pytest.fixture
 def clerk(monkeypatch):
     """Sign in with a real bearer token header. Only token decoding and Clerk's reply are faked."""
-    app.dependency_overrides.pop(get_current_principal, None)
+    app.dependency_overrides.pop(get_current_principal)
+    app.dependency_overrides.pop(get_refreshed_principal)
     for name in ("CLERK_ISSUER", "CLERK_AUDIENCE", "CLERK_JWKS_URL", "CLERK_SECRET_KEY"):
         monkeypatch.setenv(name, "test")
     monkeypatch.setattr(auth, "_decode_token", lambda token, **config: {"sub": token})
@@ -416,6 +403,7 @@ def clerk(monkeypatch):
 
     def reply_with(reply):
         def handler(request):
+            reply_with.requests += 1
             if isinstance(reply, Exception):
                 raise reply
             return reply
@@ -423,19 +411,36 @@ def clerk(monkeypatch):
         transport = httpx.MockTransport(handler)
         monkeypatch.setattr(httpx, "AsyncClient", lambda **options: real_client(transport=transport, **options))
 
+    reply_with.requests = 0
     reply_with(httpx.Response(200, json=CLERK_PROFILE))
     return reply_with
 
 
-async def get_me(subject: str = "new_user") -> httpx.Response:
-    return await call("GET", "/operators/me", headers={"Authorization": f"Bearer {subject}"})
+async def get_home(subject: str = "new_user", path: str = "/home") -> httpx.Response:
+    return await call("GET", path, headers={"Authorization": f"Bearer {subject}"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("subject", "service_no", "path", "asked"), [
+    pytest.param("user_OP-A", "OP-A", "/home", 1, id="home-refreshes-a-known-user"),
+    pytest.param("new_user", "NEW-1", "/home", 1, id="home-adds-a-new-user"),
+    pytest.param("user_OP-A", "OP-A", "/winches/1", 0, id="known-user-elsewhere"),
+    pytest.param("new_user", "NEW-1", "/winches/1", 1, id="new-user-elsewhere"),
+])
+async def test_clerk_is_asked_by_home_or_about_a_new_user(subject, service_no, path, asked, world, clerk):
+    clerk(httpx.Response(200, json={
+        **CLERK_PROFILE, "public_metadata": {"service_no": service_no, "squadron_id": SQN_A},
+    }))
+
+    assert (await get_home(subject, path)).status_code == 200
+    assert clerk.requests == asked
 
 
 @pytest.mark.asyncio
 async def test_first_sign_in_creates_the_operator(world, clerk):
-    response = await get_me()
+    response = await get_home()
 
-    assert (response.status_code, response.json()) == (200, {
+    assert (response.status_code, response.json()["operator"]) == (200, {
         "service_no": "NEW-1", "name": "Jane Smith", "squadron_id": SQN_A, "qualification_level": "operator",
     })
     assert await world.scalar(text("SELECT auth_subject FROM operators WHERE service_no = 'NEW-1'")) == "new_user"
@@ -447,9 +452,12 @@ async def test_later_sign_in_updates_name_and_squadron(world, clerk):
         **CLERK_PROFILE, "public_metadata": {"service_no": "OP-A", "squadron_id": SQN_B},
     }))
 
-    response = await get_me("user_OP-A")
+    response = await get_home("user_OP-A")
 
-    assert (response.status_code, response.json()) == (200, {**OP_A, "name": "Jane Smith", "squadron_id": SQN_B})
+    assert (response.status_code, response.json()) == (200, {
+        "operator": {**OP_A, "name": "Jane Smith", "squadron_id": SQN_B},
+        "winches": [{"id": 2, "registration": "W2", "status": "default"}],
+    })
 
 
 @pytest.mark.asyncio
@@ -468,7 +476,7 @@ async def test_later_sign_in_updates_name_and_squadron(world, clerk):
 async def test_sign_in_fails_when_clerk_does(reply, status, detail, world, clerk):
     clerk(reply)
 
-    response = await get_me()
+    response = await get_home()
 
     assert_refused(response, status, detail)
     assert "Retry-After" not in response.headers
@@ -479,7 +487,7 @@ async def test_sign_in_fails_when_clerk_does(reply, status, detail, world, clerk
 async def test_sign_in_fails_without_a_clerk_key(world, clerk, monkeypatch):
     monkeypatch.delenv("CLERK_SECRET_KEY")
 
-    assert_refused(await get_me(), 503, "Clerk provisioning is not configured")
+    assert_refused(await get_home(), 503, "Clerk provisioning is not configured")
 
 
 @pytest.mark.asyncio
@@ -496,7 +504,7 @@ async def test_sign_in_fails_without_a_clerk_key(world, clerk, monkeypatch):
 async def test_sign_in_refuses_a_conflicting_profile(subject, metadata, detail, world, clerk):
     clerk(httpx.Response(200, json={**CLERK_PROFILE, "public_metadata": metadata}))
 
-    assert_refused(await get_me(subject), 403, detail)
+    assert_refused(await get_home(subject), 403, detail)
     assert await count(world, Operator) == 3
 
 

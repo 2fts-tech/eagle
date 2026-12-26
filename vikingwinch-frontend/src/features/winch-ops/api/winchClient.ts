@@ -1,21 +1,5 @@
-import type {WinchRead, WinchStatusRead} from '../types';
+import type {WinchRead} from '../types';
 import {apiFetch} from '../../../core/http/fetchClient';
-
-export const getWinchesForSquadron = async (squadronId: string, signal?: AbortSignal): Promise<WinchRead[]> => {
-    return apiFetch<WinchRead[]>(`/squadrons/${squadronId}/winches`, {
-        signal,
-    });
-};
-
-export const getWinchStatusesForSquadron = async (
-    squadronId: string,
-    day: string,
-    signal?: AbortSignal,
-): Promise<WinchStatusRead[]> => {
-    return apiFetch<WinchStatusRead[]>(`/squadrons/${squadronId}/winch_status?day=${day}`, {
-        signal,
-    });
-};
 
 export const getWinch = async (winchId: number): Promise<WinchRead> => {
     return apiFetch<WinchRead>(`/winches/${winchId}`);

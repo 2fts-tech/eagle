@@ -8,14 +8,6 @@ from domain.operator.service import OperatorService
 router = APIRouter(tags=["operators"], dependencies=[Depends(get_current_principal)])
 
 
-@router.get("/operators/me", response_model=OperatorRead)
-async def get_current_operator(
-    operators: OperatorService = Depends(get_operator_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await operators.get_me(principal)
-
-
 @router.get("/squadrons/{squadron_id}/operators", response_model=list[OperatorRead])
 async def get_operators_for_squadron(
     squadron_id: str,

@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {Show, useAuth, UserButton, useUser} from '@clerk/react';
 import {Box, Typography} from '@mui/material';
 import type {SxProps, Theme} from '@mui/material/styles';
@@ -7,7 +7,8 @@ import {WinchOpsPage} from './WinchOpsPage';
 import {LoginPage} from './LoginPage';
 import {appBackgroundSx} from '../themes/styles';
 import {setApiTokenProvider} from '../core/http/fetchClient';
-import {getCurrentOperator} from '../core/http/operatorsClient';
+import {getHome} from '../core/http/homeClient';
+import type {Home} from '../core/types';
 
 const CLERK_JWT_TEMPLATE = import.meta.env.VITE_CLERK_JWT_TEMPLATE || 'vikingwinch_api';
 
@@ -17,7 +18,7 @@ const CLERK_JWT_TEMPLATE = import.meta.env.VITE_CLERK_JWT_TEMPLATE || 'vikingwin
 function App() {
     const {user, isLoaded, isSignedIn} = useUser();
     const {getToken} = useAuth();
-    const [currentOperator, setCurrentOperator] = useState<Awaited<ReturnType<typeof getCurrentOperator>> | null>(null);
+    const [home, setHome] = useState<Home | null>(null);
     const [operatorError, setOperatorError] = useState<string | null>(null);
 
     const isUserSignedIn = isSignedIn ?? Boolean(user);
@@ -31,7 +32,7 @@ function App() {
     useEffect(() => {
         if (!isLoaded || !isUserSignedIn || !userId) {
             // oxlint-disable-next-line react/set-state-in-effect
-            setCurrentOperator(null);
+            setHome(null);
             // oxlint-disable-next-line react/set-state-in-effect
             setOperatorError(null);
             return;
@@ -39,12 +40,12 @@ function App() {
 
         let isMounted = true;
         // oxlint-disable-next-line react/set-state-in-effect
-        setCurrentOperator(null);
+        setHome(null);
         // oxlint-disable-next-line react/set-state-in-effect
         setOperatorError(null);
-        getCurrentOperator()
-            .then((operator) => {
-                if (isMounted) setCurrentOperator(operator);
+        getHome()
+            .then((loaded) => {
+                if (isMounted) setHome(loaded);
             })
             .catch((error: unknown) => {
                 if (isMounted) {
@@ -56,6 +57,9 @@ function App() {
             isMounted = false;
         };
     }, [isLoaded, isUserSignedIn, userId]);
+
+    // Keeps the old home until the new one arrives. Clearing it would close every open winch tab.
+    const reloadHome = useCallback(async () => setHome(await getHome()), []);
 
     if (!isLoaded) {
         return (
@@ -74,11 +78,8 @@ function App() {
     return (
         <>
             <Show when="signed-in">
-                {currentOperator ? (
-                    <WinchOpsPage
-                        squadronId={currentOperator.squadron_id}
-                        operatorSn={currentOperator.service_no}
-                    />
+                {home ? (
+                    <WinchOpsPage home={home} reloadHome={reloadHome}/>
                 ) : operatorError ? (
                     <Box sx={[appBackgroundSx, { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3 }] as SxProps<Theme>}>
                         <Typography color="error">{operatorError}</Typography>

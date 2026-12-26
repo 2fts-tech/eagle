@@ -1,211 +1,142 @@
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchOpsPage} from './WinchOpsPage.tsx';
-import {getWinchesForSquadron} from '../features/winch-ops/api/winchClient.ts';
-import type {WinchRead} from '../features/winch-ops/types';
-
-vi.mock('../features/winch-ops/api/winchClient.ts', () => ({
-    getWinchesForSquadron: vi.fn(),
-}));
+import type {Home} from '../core/types';
+import {deferred} from '../test/deferred';
 
 vi.mock('@clerk/react', () => ({
     UserButton: () => <button data-testid="user-button">User</button>,
 }));
 
 vi.mock('./WinchTab', () => ({
-    WinchTab: ({tabId, onWinchSelect, winchId}: {
-        tabId: string;
-        onWinchSelect: (id: string, wId: number) => void;
-        winchId: number | null;
-    }) => (
-        <div data-testid={`winch-tab-${tabId}`}>
-            WinchTab {winchId || 'New'}
-            <button onClick={() => onWinchSelect(tabId, 99)}>Select Winch</button>
-        </div>
+    WinchTab: ({winchId, squadronId, operatorSn}: { winchId: number; squadronId: string; operatorSn: string }) => (
+        <div data-testid={`open-winch-${winchId}`}>{squadronId} {operatorSn}</div>
     ),
 }));
+
+const HOME: Home = {
+    operator: {service_no: 'SGT-2005', name: 'Joe Bloggs', squadron_id: 'sqn1'},
+    winches: [
+        {id: 1, registration: 'W1', status: 'default'},
+        {id: 2, registration: 'W2', status: 'in_use'},
+    ],
+};
+
+const reloadHome = vi.fn<() => Promise<void>>();
+
+const renderPage = (home: Home = HOME) => render(<WinchOpsPage home={home} reloadHome={reloadHome}/>);
+const addButton = () => screen.getByTestId('AddIcon').parentElement!;
+const addTab = async () => {
+    await act(async () => { fireEvent.click(addButton()); });
+};
+const pick = (name: RegExp) => fireEvent.click(screen.getByRole('button', {name}));
+const closeTab = (tab: HTMLElement) => fireEvent.click(tab.querySelector('[role="button"]')!);
 
 describe('WinchOpsPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getWinchesForSquadron).mockResolvedValue([
-            {id: 1, squadron_id: 'sqn1', registration: 'Winch 1'},
-            {id: 2, squadron_id: 'sqn1', registration: 'Winch 2'},
-        ]);
+        reloadHome.mockResolvedValue();
     });
 
-    it('shows the operator service number and loads squadron winches', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="SGT-2005" />);
+    it('shows the operator and the winches already loaded, without asking for them again', () => {
+        renderPage();
+
         expect(screen.getByText('Winch Log')).toBeInTheDocument();
         expect(screen.getByText('SGT-2005')).toBeInTheDocument();
-
-        await waitFor(() => {
-            expect(getWinchesForSquadron).toHaveBeenCalledWith('sqn1');
-        });
+        expect(screen.getByRole('button', {name: 'Winch 1'})).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /Winch 2\s*In use/})).toBeInTheDocument();
+        expect(reloadHome).not.toHaveBeenCalled();
     });
 
     it('renders the Clerk user button instead of a sign-out button', () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
+        renderPage();
         expect(screen.getByTestId('user-button')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Sign out'})).not.toBeInTheDocument();
     });
 
-    it('logs error if fetch winches fails', async () => {
-        vi.mocked(getWinchesForSquadron).mockRejectedValueOnce(new Error('Fetch failed'));
+    it('opens the picked winch in its tab', () => {
+        renderPage();
+
+        pick(/Winch 1/);
+
+        expect(screen.getByTestId('open-winch-1')).toHaveTextContent('sqn1 SGT-2005');
+        expect(screen.getByRole('tab')).toHaveTextContent('Winch 1');
+        expect(screen.queryByText('Select a Winch')).not.toBeInTheDocument();
+    });
+
+    it('reloads the winches for each new tab, showing a spinner until they arrive', async () => {
+        const reload = deferred();
+        reloadHome.mockReturnValue(reload.promise);
+        renderPage();
+        pick(/Winch 1/);
+
+        await addTab();
+        expect(reloadHome).toHaveBeenCalledOnce();
+        expect(screen.getByRole('progressbar')).toBeInTheDocument();
+        expect(screen.getByTestId('open-winch-1')).toBeInTheDocument();
+
+        await act(async () => reload.resolve());
+        expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /Winch 2/})).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Winch 1'})).not.toBeInTheDocument();
+    });
+
+    it('says when the winches cannot be reloaded, keeps open tabs, and tries again with the next tab', async () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        reloadHome.mockRejectedValueOnce(new Error('offline'));
+        renderPage();
+        pick(/Winch 1/);
 
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
+        await addTab();
+        expect(screen.getByText('Failed to load winches')).toBeInTheDocument();
+        expect(consoleError).toHaveBeenCalledWith('Failed to load winches:', expect.any(Error));
+        expect(screen.getByTestId('open-winch-1')).toBeInTheDocument();
 
-        await waitFor(() => {
-            expect(consoleError).toHaveBeenCalledWith('Failed to load winches:', expect.any(Error));
-        });
+        closeTab(screen.getAllByRole('tab')[1]);
+        await addTab();
+        expect(screen.queryByText('Failed to load winches')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /Winch 2/})).toBeInTheDocument();
         consoleError.mockRestore();
     });
 
-    it('can add new tabs up to available winches', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
+    it('allows no more tabs than there are winches', async () => {
+        renderPage();
 
-        await waitFor(() => {
-            expect(getWinchesForSquadron).toHaveBeenCalled();
-        });
+        await addTab();
 
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        expect(addBtn).not.toBeNull();
-        if (addBtn) fireEvent.click(addBtn);
         expect(screen.getAllByRole('tab')).toHaveLength(2);
-
-        if (addBtn) fireEvent.click(addBtn);
-        expect(screen.getAllByRole('tab')).toHaveLength(2);
+        expect(addButton()).toBeDisabled();
     });
 
-    it('can close a tab', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        const closeBtn = screen.getByTestId('CloseIcon').parentElement;
-        expect(closeBtn).not.toBeNull();
-        if (closeBtn) fireEvent.click(closeBtn);
+    it('lets a squadron with no winches look again', async () => {
+        renderPage({...HOME, winches: []});
+        expect(screen.getByText('No winches available for this squadron.')).toBeInTheDocument();
+
+        await addTab();
+
+        expect(reloadHome).toHaveBeenCalledOnce();
+    });
+
+    it('says so when every tab is closed', () => {
+        renderPage();
+
+        closeTab(screen.getByRole('tab'));
 
         expect(screen.queryByRole('tab')).not.toBeInTheDocument();
         expect(screen.getByText("No active winches. Click '+' to open a new tab.")).toBeInTheDocument();
     });
 
-    it('closing active tab switches to the last available tab', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
+    it('moves to the last tab when the open one is closed, and stays put when another is', async () => {
+        renderPage();
+        await addTab();
 
-        await waitFor(() => expect(getWinchesForSquadron).toHaveBeenCalled());
+        fireEvent.click(screen.getAllByRole('tab')[0]);
+        expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+        closeTab(screen.getAllByRole('tab')[1]);
+        expect(screen.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
 
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) fireEvent.click(addBtn);
-
-        const tabs = screen.getAllByRole('tab');
-        expect(tabs).toHaveLength(2);
-
-        const closeBtn2 = tabs[1]?.querySelector('[role="button"]');
-        expect(closeBtn2).toBeTruthy();
-        if (closeBtn2) fireEvent.click(closeBtn2);
-
-        expect(screen.getAllByRole('tab')).toHaveLength(1);
-    });
-
-    it('can select a winch when multiple tabs exist', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        await waitFor(() => expect(getWinchesForSquadron).toHaveBeenCalled());
-
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) fireEvent.click(addBtn);
-
-        const selectBtns = screen.getAllByRole('button', { name: 'Select Winch' });
-        fireEvent.click(selectBtns[0]);
-
-        expect(await screen.findByText('Winch 99')).toBeInTheDocument();
-    });
-
-    it('safeguard return in handleAddTab', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        await waitFor(() => expect(getWinchesForSquadron).toHaveBeenCalled());
-
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) {
-            fireEvent.click(addBtn);
-
-            const reactPropsKey = Object.keys(addBtn).find(key => key.startsWith('__reactProps$')) ?? '';
-            const propsRecord = addBtn as HTMLElement & Record<string, { onClick?: (e: unknown) => void }>;
-            const props = propsRecord[reactPropsKey];
-            if (props?.onClick) {
-                act(() => {
-                    props.onClick?.({
-                        preventDefault: () => {},
-                    });
-                });
-            }
-        }
-
-        expect(screen.getAllByRole('tab')).toHaveLength(2);
-    });
-
-    it('can add tab before winches are loaded', () => {
-        vi.mocked(getWinchesForSquadron).mockReturnValue(new Promise(() => {}));
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) fireEvent.click(addBtn);
-        expect(screen.getAllByRole('tab')).toHaveLength(2);
-    });
-
-    it('can switch tabs', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-
-        await waitFor(() => expect(getWinchesForSquadron).toHaveBeenCalled());
-
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) fireEvent.click(addBtn);
-
-        const tabs = screen.getAllByRole('tab');
-        expect(tabs).toHaveLength(2);
-
-        fireEvent.click(tabs[0]);
-        expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-    });
-
-    it('ignores fetch resolve if unmounted', async () => {
-        let resolvePromise: (val: WinchRead[]) => void = () => {};
-        const promise = new Promise<WinchRead[]>((resolve) => { resolvePromise = resolve; });
-        vi.mocked(getWinchesForSquadron).mockReturnValue(promise);
-
-        const { unmount } = render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        unmount();
-
-        resolvePromise([{id: 1, squadron_id: 'sqn1', registration: 'W1'}]);
-        await new Promise(r => setTimeout(r, 0));
-    });
-
-    it('ignores fetch reject if unmounted', async () => {
-        let rejectPromise: (reason: unknown) => void = () => {};
-        const promise = new Promise<WinchRead[]>((_, reject) => { rejectPromise = reject; });
-        vi.mocked(getWinchesForSquadron).mockReturnValue(promise);
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        const { unmount } = render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        unmount();
-
-        rejectPromise(new Error('Fetch failed'));
-        await new Promise(r => setTimeout(r, 0));
-
-        expect(consoleError).not.toHaveBeenCalled();
-        consoleError.mockRestore();
-    });
-
-    it('closing inactive tab does not change active tab', async () => {
-        render(<WinchOpsPage squadronId="sqn1" operatorSn="123" />);
-        await waitFor(() => expect(getWinchesForSquadron).toHaveBeenCalled());
-
-        const addBtn = screen.getByTestId('AddIcon').parentElement;
-        if (addBtn) fireEvent.click(addBtn);
-
-        const tabs = screen.getAllByRole('tab');
-        const closeBtn1 = tabs[0]?.querySelector('[role="button"]');
-        expect(closeBtn1).toBeTruthy();
-        if (closeBtn1) fireEvent.click(closeBtn1);
-
-        expect(screen.getAllByRole('tab')).toHaveLength(1);
-        expect(screen.getByRole('tab').getAttribute('aria-selected')).toBe('true');
+        await addTab();
+        closeTab(screen.getAllByRole('tab')[1]);
+        expect(screen.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
     });
 });
