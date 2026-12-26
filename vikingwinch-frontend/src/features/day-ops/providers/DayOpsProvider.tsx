@@ -13,12 +13,19 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const [isSaving, setIsSaving] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
     const saving = useRef(false);
+    const launchesSaved = useRef(0);
 
     const reload = useCallback(async () => {
         const load = ++latestLoad.current;
         setLoadError(null);
         try {
-            const loaded = await getToday(winchId);
+            let loaded: Today;
+            let savedBefore: number;
+            do {
+                savedBefore = launchesSaved.current;
+                loaded = await getToday(winchId);
+                // A launch or an undo saved meanwhile may be missing from this reply, so ask again.
+            } while (savedBefore !== launchesSaved.current);
             if (load === latestLoad.current) setToday(loaded);
         } catch (err) {
             console.error('Failed to load the winch', err);
@@ -44,14 +51,27 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
     }, [reload]);
 
-    const takeStep = useCallback(async (send: () => Promise<Today>, keepLaunches = false) => {
+    const saveLaunch = useCallback(async (request: () => Promise<void>) => {
+        setActionError(null);
+        try {
+            await request();
+            launchesSaved.current++;
+        } catch (err) {
+            await handleFailure(err);
+        }
+    }, [handleFailure]);
+
+    const takeStep = useCallback(async (send: () => Promise<Today>) => {
         // The ref is set at once, so it catches a second tap that lands before React re-renders.
         if (saving.current) return false;
         saving.current = true;
         setIsSaving(true);
         setActionError(null);
+        const savedBefore = launchesSaved.current;
         try {
             const next = await send();
+            // A launch or an undo saved meanwhile may be missing from this reply, so keep the lists that have it.
+            const keepLaunches = savedBefore !== launchesSaved.current;
             latestLoad.current++; // a load sent earlier is now out of date
             setLoadError(null);
             setToday(previous => keepLaunches && previous?.stage === next.stage && previous.day === next.day
@@ -74,13 +94,12 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isSaving,
         actionError,
         clearActionError: () => setActionError(null),
-        handleFailure,
+        saveLaunch,
         signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
-        // Changing trainee part way through the day keeps the launch lists, as a launch may be on its way.
-        recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn), true),
+        recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn)),
         recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
         finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
-    }), [today, loadError, reload, isSaving, actionError, handleFailure, takeStep, winchId]);
+    }), [today, loadError, reload, isSaving, actionError, saveLaunch, takeStep, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>

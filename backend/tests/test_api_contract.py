@@ -581,6 +581,22 @@ async def test_export_of_a_day_with_no_records_is_empty(world):
     })
 
 
+@pytest.mark.asyncio
+async def test_a_correction_the_next_morning_is_not_exported_as_a_launch(world):
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    noon = yesterday.replace(hour=12)
+    await seed_log(world, 1, type="di", hours=1, timestamp=noon)
+    await seed_launch(world, 1, launch_number=100, timestamp=noon)
+    await seed_log(world, 2, type="finish_day", hours=2, timestamp=noon)
+    path = f"/winches/1/export?day={yesterday.date()}"
+    before = (await call("GET", path)).json()
+
+    assert (await take("inspection", {"left": 150, "right": 7, "hours": 3})).status_code == 200
+
+    assert [launch["number"] for launch in before["launches"]["left"]] == [100]
+    assert (await call("GET", path)).json() == before
+
+
 # --- Development reset ---
 
 

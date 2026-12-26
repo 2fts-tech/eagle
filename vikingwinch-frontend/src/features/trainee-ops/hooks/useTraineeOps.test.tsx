@@ -9,9 +9,9 @@ const Consumer = () => {
     return <button onClick={() => setActiveLauncher('TR-100')}>{activeLauncherSn}</button>;
 };
 
-const withTrainee = (traineeSn: string | null) => (
+const withTrainee = (traineeSn: string | null, signedOnSn = 'OP-1234') => (
     <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
-        <TraineeOpsProvider traineeSn={traineeSn}>
+        <TraineeOpsProvider signedOnSn={signedOnSn} traineeSn={traineeSn}>
             <Consumer/>
         </TraineeOpsProvider>
     </SessionIdentityProvider>
@@ -48,6 +48,16 @@ describe('useTraineeOps', () => {
         letTraineeDrive();
 
         rerender(withTrainee(trainee));
+
+        expect(driver()).toBe('OP-1234');
+    });
+
+    it('puts the operator back in charge when they sign on again after someone else, with the same trainee', () => {
+        const {rerender} = render(withTrainee('TR-100'));
+        letTraineeDrive();
+
+        rerender(withTrainee('TR-100', 'OP-5678'));
+        rerender(withTrainee('TR-100'));
 
         expect(driver()).toBe('OP-1234');
     });

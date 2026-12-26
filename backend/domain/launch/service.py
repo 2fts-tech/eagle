@@ -80,13 +80,14 @@ class LaunchService:
     ) -> Launch:
         winch = await self._authz.lock_winch(repos, principal, winch_id)
         launch = await self._launch_on(repos, winch_id, launch_id)
-        if payload.worker_sn == payload.supervisor_sn:
+        worker = await repos.operators.get(payload.worker_sn)
+        supervisor = await repos.operators.get(payload.supervisor_sn)
+        if any(person is None or person.squadron_id != winch.squadron_id for person in (worker, supervisor)):
+            raise RuleViolation("The worker and the supervisor must both be in this winch's squadron.")
+        if worker.service_no == supervisor.service_no:
             raise RuleViolation("A repair must be supervised by someone other than the worker.")
-        for service_no in (payload.worker_sn, payload.supervisor_sn):
-            person = await repos.operators.get(service_no)
-            if person is None or person.squadron_id != winch.squadron_id:
-                raise RuleViolation("The worker and the supervisor must both be in this winch's squadron.")
-        repairs = [*launch.repairs, Repair(**payload.model_dump())]
+        repair = Repair(text=payload.text, worker_sn=worker.service_no, supervisor_sn=supervisor.service_no)
+        repairs = [*launch.repairs, repair]
         await repos.launches.set_repairs(launch_id, repairs)
         return replace(launch, repairs=repairs)
 

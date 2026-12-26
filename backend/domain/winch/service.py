@@ -49,6 +49,9 @@ class WinchService:
         launches = await repos.launches.list_for_day(winch_id, day)
         person = _find_people(await repos.operators.list_for_squadron(winch.squadron_id))
         progress = DayProgress(logs)
+        if progress.finish:
+            # Only the next inspection's corrections can be dated after the finish, and they are not launches.
+            launches = [launch for launch in launches if launch.timestamp <= progress.finish.timestamp]
 
         def on_drum(drum: Drum) -> list[ExportLaunch]:
             return [

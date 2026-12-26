@@ -2,16 +2,19 @@ import React, {useState} from 'react';
 import {Alert, Box, Button, TextField, Typography} from '@mui/material';
 import {DrumToggleGroup} from './DrumToggleGroup';
 import {postRemark} from '../api/remarksClient';
+import {ApiError} from '../../../core/http/fetchClient';
 import type {DrumPosition} from '../../../core/types';
 import type {DrumLaunchStatus} from '../types';
 import {darkTextFieldStyles, responsiveActionRowSx} from '../../../themes/styles.ts';
 
 type RemarksPanelProps = {
     winchId: number;
+    /** Called when the server refuses it, as the launches on the screen may be out of date. */
+    onRefused: () => Promise<void>;
     derived: DrumLaunchStatus;
 };
 
-export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, derived }) => {
+export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, onRefused, derived }) => {
     const [remark, setRemark] = useState<string>('');
     const [drum, setDrum] = useState<DrumPosition>('left');
 
@@ -35,6 +38,7 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, derived }) 
             setRemark('');
         } catch (err) {
             setLocalError(err instanceof Error ? err.message : 'Failed to submit remark');
+            if (err instanceof ApiError) await onRefused();
         } finally {
             setIsSubmitting(false);
         }

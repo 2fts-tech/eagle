@@ -9,11 +9,12 @@ import type {SxProps, Theme} from '@mui/material/styles';
 
 type RemarksRepairsPanelProps = {
     winchId: number;
+    onRefused: () => Promise<void>;
     derived: DrumLaunchStatus;
     crew: Person[];
 };
 
-export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, derived, crew }) => {
+export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, onRefused, derived, crew }) => {
     const [activePanel, setActivePanel] = useState<PanelType>(null);
 
     const handleToggle = (panel: PanelType) => {
@@ -48,10 +49,10 @@ export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchI
                 ] as SxProps<Theme>}
             >
                 <Box sx={{display: activePanel === 'remarks' ? 'block' : 'none'}}>
-                    <RemarksPanel winchId={winchId} derived={derived}/>
+                    <RemarksPanel winchId={winchId} onRefused={onRefused} derived={derived}/>
                 </Box>
                 <Box sx={{display: activePanel === 'repairs' ? 'block' : 'none'}}>
-                    <RepairsPanel winchId={winchId} derived={derived} crew={crew}/>
+                    <RepairsPanel winchId={winchId} onRefused={onRefused} derived={derived} crew={crew}/>
                 </Box>
             </Box>
         </Box>

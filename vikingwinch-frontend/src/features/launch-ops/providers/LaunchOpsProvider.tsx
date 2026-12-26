@@ -10,15 +10,15 @@ export interface LaunchOpsProviderProps {
     launches: DrumLaunches;
     children: React.ReactNode;
     activeLauncherSn: string;
-    /** Called when a launch or an undo is not saved. The drum stays disabled until it is done. */
-    onFailure: (error: unknown) => Promise<void>;
+    /** Sends a launch or an undo and deals with a failure. Must not throw. The drum is disabled until it is done. */
+    save: (request: () => Promise<void>) => Promise<void>;
 }
 
 export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
     launches,
     children,
     activeLauncherSn,
-    onFailure,
+    save,
 }) => {
     const [state, dispatch] = useReducer(launchReducer, launches);
     const [loadedLaunches, setLoadedLaunches] = useState(launches);
@@ -40,14 +40,9 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
             setPendingDrums(inFlightRef.current);
         };
         setInFlight(true);
-        try {
-            await request();
-        } catch (err) {
-            await onFailure(err);
-        } finally {
-            setInFlight(false);
-        }
-    }, [onFailure]);
+        await save(request);
+        setInFlight(false);
+    }, [save]);
 
     const derived = useMemo<DerivedWinchState>(() => {
         const leftTotal = state.left.length;

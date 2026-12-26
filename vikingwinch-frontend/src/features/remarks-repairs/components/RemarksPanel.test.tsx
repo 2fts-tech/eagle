@@ -2,14 +2,16 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {RemarksPanel} from './RemarksPanel.tsx';
 import {postRemark} from '../api/remarksClient';
+import {ApiError} from '../../../core/http/fetchClient';
 import {deferred} from '../../../test/deferred';
 import type {DrumLaunchStatus} from '../types';
 
 vi.mock('../api/remarksClient', () => ({postRemark: vi.fn()}));
 
+const onRefused = vi.fn();
 const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: '1'}, rightLastRecord: {id: '2'}};
 
-const renderPanel = (derived = BOTH_DRUMS) => render(<RemarksPanel winchId={7} derived={derived}/>);
+const renderPanel = (derived = BOTH_DRUMS) => render(<RemarksPanel winchId={7} onRefused={onRefused} derived={derived}/>);
 const field = () => screen.getByPlaceholderText('Enter launch remarks...');
 const type = (value: string) => fireEvent.change(field(), {target: {value}});
 const submit = async () => {
@@ -73,6 +75,21 @@ describe('RemarksPanel', () => {
         await submit();
         expect(postRemark).toHaveBeenCalledTimes(2);
         expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['loads the day again when the remark is refused', new ApiError(404, 'Launch not found'), 1],
+        ['does not when the server cannot be reached', new TypeError('Failed to fetch'), 0],
+    ])('%s', async (_name, error, times) => {
+        vi.mocked(postRemark).mockRejectedValue(error);
+        renderPanel();
+        type('Late release');
+
+        await submit();
+
+        expect(onRefused).toHaveBeenCalledTimes(times);
+        expect(screen.getByText(error.message)).toBeInTheDocument();
+        expect(field()).toHaveValue('Late release');
     });
 
     it('cannot be sent with no launch on the drum or no text', () => {

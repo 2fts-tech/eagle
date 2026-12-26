@@ -219,9 +219,20 @@ NOT_IN_SQUADRON = "The worker and the supervisor must both be in this winch's sq
 
 
 @pytest.mark.asyncio
+async def test_service_numbers_typed_in_another_case_are_still_the_same_people(repos, launches):
+    """MySQL ignores case when it looks someone up."""
+    find = repos.operators.get.side_effect
+    repos.operators.get.side_effect = lambda service_no: find(service_no.upper())
+
+    await assert_refused(repair(launches, supervisor_sn="op-a"), RuleViolation, SAME_PERSON)
+
+    assert (await repair(launches, supervisor_sn="op-a2")).repairs == [ROPE]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("changes", "error", "message"), [
     pytest.param({"launch_id": 99, "supervisor_sn": "OP-A"}, NotFound, "Launch not found", id="launch-missing"),
-    pytest.param({"worker_sn": "OP-B", "supervisor_sn": "OP-B"}, RuleViolation, SAME_PERSON, id="same-person"),
+    pytest.param({"supervisor_sn": "OP-A"}, RuleViolation, SAME_PERSON, id="same-person"),
     pytest.param({"worker_sn": "OP-B"}, RuleViolation, NOT_IN_SQUADRON, id="worker-in-other-squadron"),
     pytest.param({"supervisor_sn": "OP-B"}, RuleViolation, NOT_IN_SQUADRON, id="supervisor-in-other-squadron"),
     pytest.param({"worker_sn": "GHOST"}, RuleViolation, NOT_IN_SQUADRON, id="worker-missing"),

@@ -31,7 +31,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {derived} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {isSaving, signInspection, recordSignOn, recordCableCheck} = useDayOps();
+    const {reload, isSaving, signInspection, recordSignOn, recordCableCheck} = useDayOps();
     const [wingOpen, setWingOpen] = useState(false);
     const trainee = today.signed_on?.trainee ?? null;
 
@@ -54,7 +54,7 @@ const StageScreen = ({today}: { today: Today }) => {
                         isSigningCableCheck={isSaving}
                         onSignCableCheck={recordCableCheck}
                     >
-                        <RemarksRepairsPanel winchId={winchId} crew={today.crew} derived={derived}/>
+                        <RemarksRepairsPanel winchId={winchId} onRefused={reload} crew={today.crew} derived={derived}/>
                         <FinishDayPanel diHours={today.inspection_hours}/>
                     </LaunchPanel>
                     <Box sx={wingDockSx}>
@@ -97,9 +97,9 @@ const StageScreen = ({today}: { today: Today }) => {
 
 const LaunchDay = ({today}: { today: Today }) => {
     const {activeLauncherSn} = useTraineeOps();
-    const {handleFailure} = useDayOps();
+    const {saveLaunch} = useDayOps();
     return (
-        <LaunchOpsProvider launches={today.launches} activeLauncherSn={activeLauncherSn} onFailure={handleFailure}>
+        <LaunchOpsProvider launches={today.launches} activeLauncherSn={activeLauncherSn} save={saveLaunch}>
             <StageScreen today={today}/>
         </LaunchOpsProvider>
     );
@@ -110,7 +110,10 @@ const LoadedDay = () => {
 
     if (today) {
         return (
-            <TraineeOpsProvider traineeSn={today.signed_on?.trainee?.service_no ?? null}>
+            <TraineeOpsProvider
+                signedOnSn={today.signed_on?.operator.service_no ?? null}
+                traineeSn={today.signed_on?.trainee?.service_no ?? null}
+            >
                 <LaunchDay today={today}/>
             </TraineeOpsProvider>
         );

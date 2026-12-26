@@ -42,11 +42,18 @@ const getOpsContext = (): ReturnType<typeof useLaunchOps> => {
 };
 
 const onFailure = vi.fn();
+const save = async (request: () => Promise<void>) => {
+    try {
+        await request();
+    } catch (error) {
+        await onFailure(error);
+    }
+};
 const NONE: DrumLaunches = {left: [], right: []};
 
 const withLaunches = (launches: DrumLaunches) => (
     <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP1" winchId={1}>
-        <LaunchOpsProvider launches={launches} activeLauncherSn="OP2" onFailure={onFailure}>
+        <LaunchOpsProvider launches={launches} activeLauncherSn="OP2" save={save}>
             <ConsumerComponent/>
         </LaunchOpsProvider>
     </SessionIdentityProvider>
@@ -198,7 +205,7 @@ describe('useLaunchOps', () => {
         };
         render(
             <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
-                <LaunchOpsProvider launches={{left: [makeLaunch('1')], right: []}} activeLauncherSn="OP2" onFailure={onFailure}><Probe/></LaunchOpsProvider>
+                <LaunchOpsProvider launches={{left: [makeLaunch('1')], right: []}} activeLauncherSn="OP2" save={save}><Probe/></LaunchOpsProvider>
             </SessionIdentityProvider>
         );
 

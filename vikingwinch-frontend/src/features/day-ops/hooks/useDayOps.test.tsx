@@ -154,6 +154,29 @@ describe('useDayOps', () => {
         expect(day.current.actionError).toBeNull();
     });
 
+    it('forgets the last error when a launch is sent', async () => {
+        vi.mocked(postFinish).mockRejectedValue(new TypeError('Failed to fetch'));
+        const day = await renderDay();
+        await act(async () => { await day.current.finishDay(120); });
+
+        act(() => { void day.current.saveLaunch(() => new Promise(() => {})); });
+
+        expect(day.current.actionError).toBeNull();
+    });
+
+    it('loads again when a launch is saved during a load, as the load may have missed it', async () => {
+        const day = await renderDay();
+        const older = deferred<Today>();
+        vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(NOON);
+        act(() => { void day.current.reload(); });
+
+        await act(() => day.current.saveLaunch(async () => {}));
+        await act(async () => older.resolve(makeToday({stage: 'finished'})));
+
+        expect(day.current.today).toBe(NOON);
+        expect(getToday).toHaveBeenCalledTimes(3);
+    });
+
     it.each([
         ['a refusal', new ApiError(409, 'Too late'), 'Too late', NOON],
         ['a lost connection', new TypeError('Failed to fetch'), 'The server could not be reached, so this may not have been saved.', MORNING],
@@ -161,7 +184,7 @@ describe('useDayOps', () => {
         const day = await renderDay();
         vi.mocked(getToday).mockResolvedValue(NOON);
 
-        await act(() => day.current.handleFailure(error));
+        await act(() => day.current.saveLaunch(() => Promise.reject(error)));
 
         expect(day.current).toMatchObject({actionError: message, today});
     });
@@ -196,17 +219,21 @@ describe('useDayOps', () => {
     });
 
     it.each([
-        ['keeps the launch lists when the trainee changes, as a launch may be on its way', {}, true],
-        ['replaces them on the first sign-on', {stage: 'sign_on'}, false],
-        ['replaces them on a new day', {day: '2026-09-15'}, false],
-    ] as const)('%s', async (_name, before, kept) => {
+        ['keeps the launch lists if a launch was saved meanwhile, as the reply may have missed it', {}, true, true],
+        ['shows what other phones recorded if none was', {}, false, false],
+        ['replaces the lists when the stage moves on', {stage: 'sign_on'}, true, false],
+        ['replaces the lists on a new day', {day: '2026-09-15'}, true, false],
+    ] as const)('%s', async (_name, before, launched, kept) => {
         const old = makeToday(before);
         vi.mocked(getToday).mockResolvedValue(old);
         const next = makeToday({signed_on: {operator: JONES, trainee: BLOGGS}});
-        vi.mocked(postSignOn).mockResolvedValue(next);
+        const reply = deferred<Today>();
+        vi.mocked(postSignOn).mockReturnValue(reply.promise);
         const day = await renderDay();
 
-        await act(async () => { await day.current.recordSignOn('OP2'); });
+        act(() => { void day.current.recordSignOn('OP2'); });
+        if (launched) await act(() => day.current.saveLaunch(async () => {}));
+        await act(async () => reply.resolve(next));
 
         expect(day.current.today).toEqual(next);
         expect(day.current.today?.launches).toBe(kept ? old.launches : next.launches);

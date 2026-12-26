@@ -12,8 +12,8 @@ export interface DayOpsContextType {
     /** Why the last step, launch or undo was not saved. */
     actionError: string | null;
     clearActionError: () => void;
-    /** Shows why something was not saved, and loads the day again if the server refused it. Never throws. */
-    handleFailure: (error: unknown) => Promise<void>;
+    /** Sends a launch or an undo. Never throws. A failure is in `actionError`, and a refusal loads the day again. */
+    saveLaunch: (request: () => Promise<void>) => Promise<void>;
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;

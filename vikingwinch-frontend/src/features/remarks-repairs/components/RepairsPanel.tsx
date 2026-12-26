@@ -8,16 +8,19 @@ import {
     responsiveActionRowSx,
 } from '../../../themes/styles.ts';
 import {postRepair} from '../api/remarksClient';
+import {ApiError} from '../../../core/http/fetchClient';
 import type {DrumPosition, Person} from '../../../core/types';
 import type {DrumLaunchStatus} from '../types';
 
 type RepairsPanelProps = {
     winchId: number;
+    /** Called when the server refuses it, as the launches on the screen may be out of date. */
+    onRefused: () => Promise<void>;
     derived: DrumLaunchStatus;
     crew: Person[];
 };
 
-export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, crew }) => {
+export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, onRefused, derived, crew }) => {
     const [repair, setRepair] = useState<string>('');
     const [drum, setDrum] = useState<DrumPosition>('left');
 
@@ -41,6 +44,7 @@ export const RepairsPanel: React.FC<RepairsPanelProps> = ({ winchId, derived, cr
             setSupervisor('');
         } catch (err) {
             setLocalError(err instanceof Error ? err.message : 'Failed to submit repair');
+            if (err instanceof ApiError) await onRefused();
         } finally {
             setIsSubmitting(false);
         }

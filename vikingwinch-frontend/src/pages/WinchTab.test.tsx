@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
 import {postLaunchToDb, removeLaunchFromDb} from '../features/launch-ops/api/launchClient.ts';
+import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
 import type {Stage, Today} from '../core/types';
@@ -14,6 +15,7 @@ vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
     postLaunchToDb: vi.fn(),
     removeLaunchFromDb: vi.fn(),
 }));
+vi.mock('../features/remarks-repairs/api/remarksClient.ts');
 vi.mock('../app/utils/exportLog.ts', () => ({exportLog: vi.fn()}));
 
 const SCREENS: Record<Stage, string> = {
@@ -215,6 +217,48 @@ describe('WinchTab', () => {
         expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('2 launches');
     });
 
+    it('takes the lost connection message away when the launch is sent again', async () => {
+        await openTab(makeToday());
+        vi.mocked(postLaunchToDb).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(makeLaunch('9'));
+        await press(/Left Drum/);
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+
+        await press(/Left Drum/);
+
+        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('1 launches');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps a launch that was saved while the day was loading', async () => {
+        await openTab(makeToday({launches: {left: [], right: [makeLaunch('1')]}}));
+        const beforeTheLaunch = deferred<Today>();
+        const right = [makeLaunch('1'), makeLaunch('2')];
+        vi.mocked(getToday)
+            .mockReturnValueOnce(beforeTheLaunch.promise)
+            .mockResolvedValueOnce(makeToday({launches: {left: [makeLaunch('9')], right}}));
+        vi.mocked(removeLaunchFromDb).mockRejectedValue(new ApiError(409, 'Only the latest launch can be undone.'));
+        vi.mocked(postLaunchToDb).mockResolvedValue(makeLaunch('9'));
+        await press('− Undo Right');
+        await press(/Left Drum/);
+
+        await act(async () => beforeTheLaunch.resolve(makeToday({launches: {left: [], right}})));
+
+        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('1 launches');
+        expect(screen.getByRole('button', {name: /Right Drum/})).toHaveTextContent('2 launches');
+    });
+
+    it('loads the day again when a remark is refused', async () => {
+        await openTab(makeToday({launches: {left: [makeLaunch('1')], right: []}}));
+        vi.mocked(postRemark).mockRejectedValue(new ApiError(404, 'Launch not found'));
+        vi.mocked(getToday).mockResolvedValue(makeToday());
+        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {target: {value: 'PLF'}});
+
+        await press('Submit Remark');
+
+        expect(screen.getByText('Launch not found')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('0 launches');
+    });
+
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
         await openTab(makeToday({inspection_hours: 50}));
         const hours = screen.getByPlaceholderText('e.g. 126.2');
@@ -253,6 +297,24 @@ describe('WinchTab', () => {
         await press(/Left Drum/);
 
         expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP2'});
+    });
+
+    it('puts the operator in charge when they sign on again after someone else, with the same trainee', async () => {
+        const mine = makeToday({signed_on: {operator: JONES, trainee: BLOGGS}});
+        await openTab(mine);
+        await press('Charlie Bloggs');
+        vi.mocked(postLaunchToDb).mockRejectedValueOnce(new ApiError(403, 'Another operator has signed on to this winch'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({
+            stage: 'sign_on', signed_on: {operator: {service_no: 'OP3', name: 'Sam Patel'}, trainee: BLOGGS},
+        }));
+        await press(/Left Drum/);
+        vi.mocked(postSignOn).mockResolvedValue({...mine});
+        await press(/Walkaround complete/);
+
+        vi.mocked(postLaunchToDb).mockResolvedValue(makeLaunch('9'));
+        await press(/Left Drum/);
+
+        expect(postLaunchToDb).toHaveBeenLastCalledWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP1'});
     });
 
     it('changes the trainee, and shows the service number of one who has left', async () => {

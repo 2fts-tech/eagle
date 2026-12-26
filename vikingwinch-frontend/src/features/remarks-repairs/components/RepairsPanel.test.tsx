@@ -2,6 +2,7 @@ import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {RepairsPanel} from './RepairsPanel.tsx';
 import {postRepair} from '../api/remarksClient';
+import {ApiError} from '../../../core/http/fetchClient';
 import {deferred} from '../../../test/deferred';
 import type {DrumLaunchStatus} from '../types';
 import type {Person} from '../../../core/types';
@@ -12,10 +13,11 @@ const CREW: Person[] = [
     {service_no: '123', name: 'Joe Bloggs'},
     {service_no: '456', name: 'Sarah Jenkins'},
 ];
+const onRefused = vi.fn();
 const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: '1'}, rightLastRecord: {id: '2'}};
 const REPAIR = {text: 'weak link', worker_sn: '123', supervisor_sn: '456'};
 
-const renderPanel = () => render(<RepairsPanel winchId={7} derived={BOTH_DRUMS} crew={CREW}/>);
+const renderPanel = () => render(<RepairsPanel winchId={7} onRefused={onRefused} derived={BOTH_DRUMS} crew={CREW}/>);
 const field = () => screen.getByPlaceholderText('Describe the repair carried out...');
 const describeRepair = (value: string) => fireEvent.change(field(), {target: {value}});
 const choose = (role: 'worker' | 'supervisor', name: string) => {
@@ -94,6 +96,21 @@ describe('RepairsPanel', () => {
         expect(screen.queryByText(message)).not.toBeInTheDocument();
     });
 
+    it.each([
+        ['loads the day again when the repair is refused', new ApiError(404, 'Launch not found'), 1],
+        ['does not when the server cannot be reached', new TypeError('Failed to fetch'), 0],
+    ])('%s', async (_name, error, times) => {
+        vi.mocked(postRepair).mockRejectedValue(error);
+        renderPanel();
+        fillIn();
+
+        await submit();
+
+        expect(onRefused).toHaveBeenCalledTimes(times);
+        expect(screen.getByText(error.message)).toBeInTheDocument();
+        expect(field()).toHaveValue('weak link');
+    });
+
     it('needs a description, a worker, a supervisor and a launch', () => {
         const {rerender} = renderPanel();
         expect(button()).toBeDisabled();
@@ -104,7 +121,7 @@ describe('RepairsPanel', () => {
         choose('supervisor', 'Sarah Jenkins');
         expect(button()).toBeEnabled();
 
-        rerender(<RepairsPanel winchId={7} derived={{leftLastRecord: null}} crew={CREW}/>);
+        rerender(<RepairsPanel winchId={7} onRefused={onRefused} derived={{leftLastRecord: null}} crew={CREW}/>);
         expect(screen.getByText('No launches yet')).toBeInTheDocument();
         expect(button()).toBeDisabled();
     });

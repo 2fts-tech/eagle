@@ -3,19 +3,20 @@ import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { TraineeOpsContext } from '../hooks/useTraineeOps';
 
 export interface TraineeOpsProviderProps {
+    signedOnSn: string | null;
     traineeSn: string | null;
     children: React.ReactNode;
 }
 
-export const TraineeOpsProvider: React.FC<TraineeOpsProviderProps> = ({ traineeSn, children }) => {
+export const TraineeOpsProvider: React.FC<TraineeOpsProviderProps> = ({ signedOnSn, traineeSn, children }) => {
     const { operatorSn } = useSessionIdentity();
     const [activeLauncherSn, setActiveLauncher] = useState(operatorSn);
-    const [currentTraineeSn, setCurrentTraineeSn] = useState(traineeSn);
+    const [current, setCurrent] = useState({ signedOnSn, traineeSn });
 
-    // Only a different trainee puts the operator back in charge. A reload with the same one must not,
+    // Only a different sign-on puts the operator back in charge. A reload with the same people must not,
     // or launches the trainee drives would be saved under the operator.
-    if (traineeSn !== currentTraineeSn) {
-        setCurrentTraineeSn(traineeSn);
+    if (signedOnSn !== current.signedOnSn || traineeSn !== current.traineeSn) {
+        setCurrent({ signedOnSn, traineeSn });
         setActiveLauncher(operatorSn);
     }
 
