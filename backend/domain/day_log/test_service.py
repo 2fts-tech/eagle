@@ -78,13 +78,9 @@ async def test_create_refusals_run_in_order(principal, winch_id, changes, error,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("read", [
-    lambda day_logs, winch_id: day_logs.list_for_day(CALLER, winch_id, DAY),
-    lambda day_logs, winch_id: day_logs.latest_hours(CALLER, winch_id),
-], ids=["list_for_day", "latest_hours"])
-async def test_reading_a_winch_the_caller_may_not_use_is_refused(read, day_logs):
-    await assert_refused(read(day_logs, 99), NotFound, "Winch not found")
-    await assert_refused(read(day_logs, 2), Forbidden, WINCH_REFUSED)
+async def test_reading_a_winch_the_caller_may_not_use_is_refused(day_logs):
+    await assert_refused(day_logs.list_for_day(CALLER, 99, DAY), NotFound, "Winch not found")
+    await assert_refused(day_logs.list_for_day(CALLER, 2, DAY), Forbidden, WINCH_REFUSED)
 
 
 @pytest.mark.asyncio
@@ -95,16 +91,3 @@ async def test_list_for_day_returns_that_winchs_logs(repos, day_logs):
 
     assert await day_logs.list_for_day(CALLER, 1, DAY) == [log]
     repos.day_logs.list_for_day.assert_awaited_once_with(1, DAY)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("hours", [100.5, 0.0])
-async def test_latest_hours_returns_the_reading(hours, repos, day_logs):
-    repos.day_logs.latest_hours.side_effect = {1: hours}.get
-
-    assert await day_logs.latest_hours(CALLER, 1) == hours
-
-
-@pytest.mark.asyncio
-async def test_latest_hours_says_when_there_are_none(day_logs):
-    await assert_refused(day_logs.latest_hours(CALLER, 1), NotFound, "No day-log entries for this winch")

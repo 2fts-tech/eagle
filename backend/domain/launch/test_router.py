@@ -164,28 +164,6 @@ async def test_add_remark_success(db_session):
     assert result.scalar() == "Test remark"
 
 @pytest.mark.asyncio
-async def test_add_repair_success(db_session):
-    await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn7')"))
-    await db_session.execute(text("INSERT INTO winches (id, registration, squadron_id) VALUES (892, 'Winch 892', 'sqn7')"))
-    await db_session.execute(text("INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualification_level) VALUES ('op5', 'oid5', 'Op5', 'sqn7', 'operator')"))
-    await db_session.execute(text("INSERT INTO launches (launch_id, squadron_id, winch_id, drum, launch_number, timestamp, operator_sn) VALUES (101, 'sqn7', 892, 'left', 1, '2023-01-01', 'op5')"))
-    await db_session.commit()
-
-    payload = {"launch_id": 101, "repair": "Fixed engine", "supervisor_id": "sup1"}
-    async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
-        response = await ac.post("/launches/repairs", json=payload)
-        assert response.status_code == 200
-    
-    result = await db_session.execute(text("SELECT remarks FROM launches WHERE launch_id = 101"))
-    assert result.scalar() == "Repair: Fixed engine S_id: sup1"
-
-
-# ============================================================
-# Tests for POST /launches/corrections
-# ============================================================
-
-
-@pytest.mark.asyncio
 async def test_create_launch_correction_both_drums_success(db_session):
     now = datetime.now(timezone.utc).isoformat()
     await db_session.execute(text("INSERT INTO squadrons (id) VALUES ('sqn8')"))
@@ -475,10 +453,10 @@ async def test_create_launch_correction_same_day_bf_and_zero_day_launches(db_ses
         assert bf_resp.json()["right"] == 80
         await db_session.commit()
 
-        # 3. Check day_data for today: launches is empty (no phantom launch on drum buttons!)
-        day_resp = await ac.get(f"/winch/899/day_data?day={today_str}")
+        # 3. Check today's launches are empty (no phantom launch on drum buttons!)
+        day_resp = await ac.get(f"/launches?winch_id=899&day={today_str}")
         assert day_resp.status_code == 200
-        assert len(day_resp.json()["launches"]) == 0
+        assert day_resp.json() == []
         await db_session.commit()
 
         # 4. Create first real launch of the day
@@ -494,17 +472,8 @@ async def test_create_launch_correction_same_day_bf_and_zero_day_launches(db_ses
         assert l_resp.json()["launch_number"] == 51
         await db_session.commit()
 
-        # 5. Check day_data now has exactly 1 launch
-        day_resp2 = await ac.get(f"/winch/899/day_data?day={today_str}")
-        assert len(day_resp2.json()["launches"]) == 1
-        assert day_resp2.json()["launches"][0]["launch_number"] == 51
-        await db_session.commit()
-
-        # 6. Check export_data: brought_forward has 50/80, launches has only the 1 flight
-        exp_resp = await ac.get(f"/winch/899/export_data?squadron_id=sqn13&day={today_str}")
-        assert exp_resp.status_code == 200
-        exp_data = exp_resp.json()
-        assert exp_data["brought_forward"]["left"] == 50
-        assert exp_data["brought_forward"]["right"] == 80
-        assert len(exp_data["launches"]) == 1
-        assert exp_data["launches"][0]["launch_number"] == 51
+        # 5. Check today now has exactly 1 launch, and still brings forward 50/80
+        day_resp2 = await ac.get(f"/launches?winch_id=899&day={today_str}")
+        assert [launch["launch_number"] for launch in day_resp2.json()] == [51]
+        bf_resp2 = await ac.get(f"/winch/899/bf_info?day={today_str}")
+        assert (bf_resp2.json()["left"], bf_resp2.json()["right"]) == (50, 80)

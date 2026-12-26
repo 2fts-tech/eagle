@@ -47,19 +47,6 @@ async def test_get_bf_info(setup_data):
     assert data["left"] is None
 
 @pytest.mark.asyncio
-async def test_get_winch_day_data(setup_data):
-    today = date.today().isoformat()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/1/day_data?day={today}")
-    assert response.status_code == 200
-    data = response.json()
-    assert len(data["logs"]) == 1
-    assert len(data["launches"]) == 1
-    assert data["launches"][0]["drum"] == "left"
-    assert data["cable_check_verified"] is False
-
-
-@pytest.mark.asyncio
 async def test_get_winch_statuses_for_squadron_uses_current_day_priority(setup_data, db_session):
     db_session.add_all([
         Winch(id=2, registration="VX002", squadron_id="123 VGS"),
@@ -100,35 +87,6 @@ async def test_get_winch_statuses_for_squadron_uses_current_day_priority(setup_d
         3: "default",
         4: "in_use",
     }
-
-
-@pytest.mark.asyncio
-async def test_get_winch_day_data_reports_cable_check(setup_data, db_session):
-    await db_session.execute(text(
-        "INSERT INTO day_log (squadron_id, winch_id, type, timestamp, operator_sn) "
-        "VALUES ('123 VGS', 1, 'cable_check', CURRENT_TIMESTAMP, '123456')"
-    ))
-    await db_session.commit()
-
-    today = date.today().isoformat()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/1/day_data?day={today}")
-
-    assert response.status_code == 200
-    assert response.json()["cable_check_verified"] is True
-
-@pytest.mark.asyncio
-async def test_get_export_data(setup_data):
-    today = date.today().isoformat()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/1/export_data?squadron_id=123%20VGS&day={today}")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["winch"]["registration"] == "VX001"
-    assert len(data["operators"]) == 1
-    assert data["brought_forward"]["right"] == 2
-
-
 
 
 @pytest.mark.asyncio
@@ -237,37 +195,6 @@ async def test_create_day_log_commits_after_authorization_queries(db_session):
         text("SELECT COUNT(*) FROM day_log WHERE winch_id = 1002")
     )
     assert result.scalar() == 1
-
-
-@pytest.mark.asyncio
-async def test_get_export_data_ordering_and_remarks(db_session):
-    day = date(2026, 6, 6)
-    day_str = day.isoformat()
-
-    sqn = Squadron(id="600 VGS")
-    winch = Winch(id=600, registration="VX600", squadron_id="600 VGS")
-    op = Operator(service_no="SN600", auth_subject="oid600", name="Op 600", squadron_id="600 VGS", qualification_level="operator")
-    db_session.add_all([sqn, winch, op])
-    await db_session.commit()
-
-    l1 = Launch(squadron_id="600 VGS", winch_id=600, drum="left", launch_number=100, timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn="SN600")
-    l2 = Launch(squadron_id="600 VGS", winch_id=600, drum="left", launch_number=20, remarks="corrected brought forward", timestamp=datetime(2026, 6, 6, 9, 30, 0), operator_sn="SN600")
-    l3 = Launch(squadron_id="600 VGS", winch_id=600, drum="left", launch_number=21, timestamp=datetime(2026, 6, 6, 10, 0, 0), operator_sn="SN600")
-    db_session.add_all([l1, l2, l3])
-    await db_session.commit()
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get(f"/winch/600/export_data?squadron_id=600%20VGS&day={day_str}")
-    assert response.status_code == 200
-    data = response.json()
-    launches = data["launches"]
-    assert len(launches) == 3
-    # Check ordered by launch_id ASC
-    launch_ids = [entry["launch_id"] for entry in launches]
-    assert launch_ids == sorted(launch_ids)
-    # Check remarks preserved
-    assert launches[1]["remarks"] == "corrected brought forward"
-    assert launches[1]["launch_number"] == 20
 
 
 @pytest.mark.asyncio

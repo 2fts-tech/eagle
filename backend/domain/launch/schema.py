@@ -37,11 +37,6 @@ class RemarkCreate(BaseModel):
     launch_id: int
     remark: str
 
-class RepairCreate(BaseModel):
-    launch_id: int
-    repair: str
-    supervisor_id: str
-
 class LaunchRead(ORMModel):
     launch_id: int
     launch_number: int | None

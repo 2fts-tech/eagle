@@ -7,7 +7,7 @@ from core.principal import Principal
 from database.transaction import TransactionRunner
 from domain.auth.service import AuthorizationService
 from domain.launch.entities import Launch, NewLaunch
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
+from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate
 from domain.repositories import Repos
 
 
@@ -37,10 +37,6 @@ class LaunchService:
 
     async def add_remark(self, principal: Principal, payload: RemarkCreate) -> Launch:
         return await self._tx.run(lambda repos: self._add_text(repos, principal, payload.launch_id, payload.remark))
-
-    async def add_repair(self, principal: Principal, payload: RepairCreate) -> Launch:
-        text = f"Repair: {payload.repair} S_id: {payload.supervisor_id}"
-        return await self._tx.run(lambda repos: self._add_text(repos, principal, payload.launch_id, text))
 
     async def list_for_day(self, principal: Principal, winch_id: int, day: date) -> list[Launch]:
         return await self._tx.run(lambda repos: self._list_for_day(repos, principal, winch_id, day))

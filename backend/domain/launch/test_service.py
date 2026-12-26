@@ -10,7 +10,7 @@ from core.errors import Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from domain.day_log.entities import DayLog
 from domain.launch.entities import Launch, NewLaunch
-from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate, RepairCreate
+from domain.launch.schema import LaunchCorrectionCreate, LaunchCreate, RemarkCreate
 from domain.launch.service import LaunchService
 from domain.operator.entities import Operator
 from domain.winch.entities import Winch
@@ -251,15 +251,11 @@ async def test_nothing_is_recorded_once_someone_else_signs_on(record, repos, lau
     repos.day_logs.current_sign_on.assert_awaited_once_with(1, DAY)
 
 
-# --- Remarks, repairs and undo ---
+# --- Remarks and undo ---
 
 
 def remark(launches, launch_id: int = 1):
     return launches.add_remark(CALLER, RemarkCreate(launch_id=launch_id, remark="late release"))
-
-
-def repair(launches, launch_id: int = 1):
-    return launches.add_repair(CALLER, RepairCreate(launch_id=launch_id, repair="rope", supervisor_id="OP-A2"))
 
 
 def undo(launches, launch_id: int = 1):
@@ -267,14 +263,15 @@ def undo(launches, launch_id: int = 1):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("write", "text"), [(remark, "late release"), (repair, "Repair: rope S_id: OP-A2")])
-@pytest.mark.parametrize(("before", "joined"), [(None, ""), ("PLF", "PLF, "), ("", ", ")])
-async def test_text_is_added_after_what_is_already_there(write, text, before, joined, repos, launches):
+@pytest.mark.parametrize(("before", "after"), [
+    (None, "late release"), ("PLF", "PLF, late release"), ("", ", late release"),
+])
+async def test_a_remark_is_added_after_what_is_already_there(before, after, repos, launches):
     launch = replace(SAVED, remarks=before)
     repos.launches.get.side_effect = {1: launch}.get
 
-    assert await write(launches) == replace(launch, remarks=joined + text)
-    repos.launches.set_remarks.assert_awaited_once_with(1, joined + text)
+    assert await remark(launches) == replace(launch, remarks=after)
+    repos.launches.set_remarks.assert_awaited_once_with(1, after)
 
 
 @pytest.mark.asyncio
@@ -286,7 +283,7 @@ async def test_undo_deletes_the_launch(repos, launches):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("write", "missing"), [
-    (remark, "No previous launch"), (repair, "No previous launch"), (undo, "Launch not found"),
+    (remark, "No previous launch"), (undo, "Launch not found"),
 ])
 async def test_a_launch_the_caller_may_not_change_is_refused(write, missing, repos, launches):
     await assert_refused(write(launches, 99), NotFound, missing)

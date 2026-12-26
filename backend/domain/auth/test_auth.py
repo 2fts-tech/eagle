@@ -1,16 +1,25 @@
+"""Every endpoint except /health needs a bearer token."""
+import re
+
 import pytest
+from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
 from auth import get_current_principal
 from main import app
 
+ROUTES = [
+    (method, route.path)
+    for route in app.routes if isinstance(route, APIRoute) and route.path != "/health"
+    for method in sorted(route.methods)
+]
+
 
 @pytest.mark.asyncio
-async def test_database_backed_route_requires_bearer_token():
-    app.dependency_overrides.pop(get_current_principal, None)
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://test",
-    ) as client:
-        response = await client.get("/squadrons/example/exists")
-    assert response.status_code == 401
+@pytest.mark.parametrize(("method", "path"), ROUTES)
+async def test_a_request_without_a_token_is_refused(method, path):
+    app.dependency_overrides.pop(get_current_principal)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.request(method, re.sub(r"{\w+}", "1", path))
+
+    assert (response.status_code, response.json()) == (401, {"detail": "Bearer token required"})

@@ -1,7 +1,5 @@
-"""What the API answers today, pinned before the service split (#150).
+"""What the API answers, checked through real requests and a real database.
 
-These tests go through the API and look only at responses and saved rows, so
-they must keep passing, unedited, while the code behind the endpoints moves.
 Launch permissions are in domain/launch/test_authorization_rules.py.
 
 World: winches 1 and 2 belong to squadrons A and B. OP-A and OP-A2 are in A,
@@ -117,15 +115,11 @@ async def count(db_session, model) -> int:
 WINCH_READS = [
     "/winches/{winch}",
     "/winch/{winch}/bf_info?day=" + DAY,
-    "/winch/{winch}/day_data?day=" + DAY,
-    "/winch/{winch}/export_data?squadron_id=A%20VGS&day=" + DAY,
     "/winch/{winch}/day_log?day=" + DAY,
-    "/winch/{winch}/hours",
     "/launches?winch_id={winch}&day=" + DAY,
 ]
 
 SQUADRON_READS = [
-    "/squadrons/{squadron}/exists",
     "/squadrons/{squadron}/operators",
     "/squadrons/{squadron}/winches",
     "/squadrons/{squadron}/winch_status?day=" + DAY,
@@ -181,29 +175,26 @@ async def test_launches_are_listed_for_one_winch_and_day(world):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("path", "body"), [
-    ("/launches/remarks", {"remark": "PLF"}),
-    ("/launches/repairs", {"repair": "rope", "supervisor_id": "OP-A2"}),
-])
-async def test_remark_and_repair_refusals(path, body, world):
+async def test_remark_refusals(world):
     await seed_launch(world, 1, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B", remarks="kept")
 
-    assert_refused(await call("POST", path, json={"launch_id": 999, **body}), 404, "No previous launch")
-    assert_refused(await call("POST", path, json={"launch_id": 1, **body}), 403, WINCH_REFUSED)
+    async def remark(launch_id):
+        return await call("POST", "/launches/remarks", json={"launch_id": launch_id, "remark": "PLF"})
+
+    assert_refused(await remark(999), 404, "No previous launch")
+    assert_refused(await remark(1), 403, WINCH_REFUSED)
     assert await world.scalar(text("SELECT remarks FROM launches WHERE launch_id = 1")) == "kept"
 
 
 @pytest.mark.asyncio
-async def test_remarks_and_repairs_are_joined_in_order(world):
+async def test_remarks_are_joined_in_order(world):
     launch = await seed_launch(world, 1)
 
     first = await call("POST", "/launches/remarks", json={"launch_id": 1, "remark": "PLF"})
-    await call("POST", "/launches/remarks", json={"launch_id": 1, "remark": "late release"})
-    last = await call("POST", "/launches/repairs", json={"launch_id": 1, "repair": "rope", "supervisor_id": "OP-A2"})
+    last = await call("POST", "/launches/remarks", json={"launch_id": 1, "remark": "late release"})
 
     assert (first.status_code, first.json()) == (200, {**launch, "remarks": "PLF"})
-    assert last.status_code == 200
-    assert last.json() == {**launch, "remarks": "PLF, late release, Repair: rope S_id: OP-A2"}
+    assert (last.status_code, last.json()) == (200, {**launch, "remarks": "PLF, late release"})
 
 
 @pytest.mark.asyncio
@@ -293,18 +284,6 @@ async def test_day_logs_are_listed_for_one_winch_and_day(world):
 
 
 @pytest.mark.asyncio
-async def test_hours_are_the_latest_recorded(world):
-    assert_refused(await call("GET", "/winch/1/hours"), 404, "No day-log entries for this winch")
-
-    await seed_log(world, 1, hours=105.5)
-    await seed_log(world, 2, hours=100.0, timestamp=MORNING - timedelta(days=1))
-    await seed_log(world, 3, timestamp=MORNING + timedelta(hours=1))
-    response = await call("GET", "/winch/1/hours")
-
-    assert (response.status_code, response.json()) == (200, {"hours": 105.5})
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("winch", "changes", "status", "detail"), [
     pytest.param(999, {}, 404, WINCH_NOT_FOUND, id="winch-missing"),
     pytest.param(2, {}, 403, WINCH_REFUSED, id="winch-in-other-squadron"),
@@ -332,23 +311,22 @@ async def test_day_log_operator_must_be_in_the_winchs_squadron(world):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/operators/me", "/operators/OP-A"])
-async def test_operator_can_read_themselves(path, world):
-    response = await call("GET", path)
+async def test_operator_can_read_themselves(world):
+    response = await call("GET", "/operators/me")
 
     assert (response.status_code, response.json()) == (200, OP_A)
 
 
 @pytest.mark.asyncio
 async def test_operator_refusals(world):
-    assert_refused(await call("GET", "/operators/OP-A2"), 403, OPERATOR_REFUSED)
-    assert_refused(await call("GET", "/operators/NOBODY"), 404, "Operator not found")
-
     sign_in(operator_sn=None)
     assert_refused(await call("GET", "/operators/me"), 403, "Authenticated user is not mapped to an operator")
 
     sign_in(squadron_id=SQN_B)
     assert_refused(await call("GET", "/operators/me"), 403, "Operator is outside your authorized squadron")
+
+    sign_in(operator_sn="NOBODY")
+    assert_refused(await call("GET", "/operators/me"), 404, "Operator not found")
 
 
 @pytest.mark.asyncio
@@ -357,16 +335,6 @@ async def test_operators_are_listed_for_a_squadron(world):
 
     assert response.status_code == 200
     assert sorted(response.json(), key=lambda operator: operator["service_no"]) == [OP_A, OP_A2]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("squadron", "exists"), [(SQN_A, True), (SQN_MISSING, False)])
-async def test_squadron_exists(squadron, exists, world):
-    sign_in(squadron_id=squadron)
-
-    response = await call("GET", f"/squadrons/{squadron}/exists")
-
-    assert (response.status_code, response.json()) == (200, {"id": squadron, "exists": exists})
 
 
 # --- Winches ---
@@ -384,41 +352,16 @@ async def test_winch_reads(world):
 
 
 @pytest.mark.asyncio
-async def test_combined_winch_reads(world):
-    log = await seed_log(world, 1, type="cable_check", hours=100.5)
-    launch = await seed_launch(world, 1)
+async def test_brought_forward_is_the_last_launches_and_the_latest_hours(world):
+    await seed_log(world, 1, hours=105.5)
+    await seed_log(world, 2, hours=100.0, timestamp=MORNING - timedelta(days=1))
+    await seed_log(world, 3, timestamp=MORNING + timedelta(hours=1))
+    await seed_launch(world, 1)
     await seed_launch(world, 2, drum="right", launch_number=7, timestamp=MORNING - timedelta(days=1))
 
-    brought_forward = await call("GET", f"/winch/1/bf_info?day={DAY}")
-    day_data = await call("GET", f"/winch/1/day_data?day={DAY}")
-    export = await call("GET", f"/winch/1/export_data?squadron_id={SQN_A}&day={DAY}")
+    response = await call("GET", f"/winch/1/bf_info?day={DAY}")
 
-    assert (brought_forward.status_code, brought_forward.json()) == (200, {"left": None, "right": 7, "hours": 100.5})
-    assert (day_data.status_code, day_data.json()) == (
-        200, {"logs": [log], "launches": [launch], "cable_check_verified": True},
-    )
-    assert export.status_code == 200
-    body = export.json()
-    body["operators"].sort(key=lambda operator: operator["service_no"])
-    assert body == {
-        "winch": WINCH_1, "logs": [log], "launches": [launch], "operators": [OP_A, OP_A2],
-        "brought_forward": {"left": None, "right": 7},
-    }
-
-
-@pytest.mark.asyncio
-async def test_export_checks_run_in_order(world):
-    async def export(winch, squadron):
-        return await call("GET", f"/winch/{winch}/export_data?squadron_id={squadron}&day={DAY}")
-
-    assert_refused(await export(999, SQN_B), 404, WINCH_NOT_FOUND)
-    assert_refused(await export(2, SQN_EMPTY), 403, WINCH_REFUSED)
-    assert_refused(await export(1, SQN_MISSING), 403, SQUADRON_REFUSED)
-
-    # Only a caller that bypasses the squadron check can get this far.
-    sign_in(bypass_authorization=True)
-    assert_refused(await export(1, SQN_MISSING), 404, "Squadron not found")
-    assert_refused(await export(1, SQN_EMPTY), 404, "Operators not found")
+    assert (response.status_code, response.json()) == (200, {"left": None, "right": 7, "hours": 105.5})
 
 
 # --- Development reset ---

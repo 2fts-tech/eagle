@@ -8,7 +8,6 @@ from domain.launch.schema import (
     LaunchCreate,
     LaunchRead,
     RemarkCreate,
-    RepairCreate,
     LaunchCorrectionCreate,
 )
 from domain.launch.service import LaunchService
@@ -50,15 +49,6 @@ async def add_remark(
     principal: Principal = Depends(get_current_principal),
 ):
     return await launches.add_remark(principal, payload)
-
-
-@router.post("/repairs", response_model=LaunchRead)
-async def add_repair(
-    payload: RepairCreate,
-    launches: LaunchService = Depends(get_launch_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await launches.add_repair(principal, payload)
 
 
 @router.get("", response_model=list[LaunchRead])

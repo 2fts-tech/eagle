@@ -20,6 +20,3 @@ class DayLogCreate(BaseModel):
     operator_sn: str
     trainee: str | None = None
     hours: float | None = None
-
-class WinchHoursResponse(BaseModel):
-    hours: float

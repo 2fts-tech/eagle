@@ -10,7 +10,6 @@ from database.session import get_db, ping
 from domain.day_log.router import router as day_log_router
 from domain.launch.router import router as launch_router
 from domain.operator.router import router as operator_router
-from domain.squadron.router import router as squadron_router
 from domain.winch.router import router as winch_router
 from domain.reset.router import router as reset_router
 
@@ -76,6 +75,5 @@ async def health(db=Depends(get_db)):
 app.include_router(day_log_router)
 app.include_router(launch_router)
 app.include_router(operator_router)
-app.include_router(squadron_router)
 app.include_router(winch_router)
 app.include_router(reset_router)

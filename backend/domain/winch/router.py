@@ -4,13 +4,7 @@ from fastapi import APIRouter, Depends
 
 from auth import Principal, get_current_principal
 from dependencies import get_winch_service
-from domain.winch.schema import (
-    WinchRead,
-    WinchStatusRead,
-    BroughtForwardInfoResponse,
-    WinchDayDataResponse,
-    ExportDataResponse,
-)
+from domain.winch.schema import BroughtForwardInfoResponse, WinchRead, WinchStatusRead
 from domain.winch.service import WinchService
 
 router = APIRouter(tags=["winches"], dependencies=[Depends(get_current_principal)])
@@ -52,24 +46,3 @@ async def get_bf_info(
     principal: Principal = Depends(get_current_principal),
 ):
     return await winches.brought_forward(principal, winch_id, day)
-
-
-@router.get("/winch/{winch_id}/day_data", response_model=WinchDayDataResponse)
-async def get_winch_day_data(
-    winch_id: int,
-    day: date,
-    winches: WinchService = Depends(get_winch_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await winches.day_data(principal, winch_id, day)
-
-
-@router.get("/winch/{winch_id}/export_data", response_model=ExportDataResponse)
-async def get_export_data(
-    winch_id: int,
-    squadron_id: str,
-    day: date,
-    winches: WinchService = Depends(get_winch_service),
-    principal: Principal = Depends(get_current_principal),
-):
-    return await winches.export_data(principal, winch_id, squadron_id, day)

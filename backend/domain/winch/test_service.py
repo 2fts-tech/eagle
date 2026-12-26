@@ -7,16 +7,9 @@ import pytest
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
 from domain.day_log.entities import DayLog
-from domain.launch.entities import Launch
 from domain.operator.entities import Operator
 from domain.winch.entities import Winch
-from domain.winch.schema import (
-    BroughtForwardData,
-    BroughtForwardInfoResponse,
-    ExportDataResponse,
-    WinchDayDataResponse,
-    WinchStatusRead,
-)
+from domain.winch.schema import BroughtForwardInfoResponse, WinchStatusRead
 from domain.winch.service import WinchService
 
 SQN_A, SQN_B = "A VGS", "B VGS"
@@ -28,8 +21,6 @@ WINCH_1 = Winch(id=1, registration="W1", squadron_id=SQN_A)
 WINCH_2 = Winch(id=2, registration="W2", squadron_id=SQN_A)
 WINCH_B = Winch(id=3, registration="W3", squadron_id=SQN_B)
 OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id=SQN_A, qualification_level="operator")
-LAUNCH = Launch(launch_id=1, launch_number=8, squadron_id=SQN_A, winch_id=1, drum="left",
-                timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn="OP-A", remarks=None)
 
 
 def day_log(log_type: str = "sign_on", winch_id: int = 1) -> DayLog:
@@ -58,9 +49,7 @@ async def assert_refused(call, error: type[Exception], message: str) -> None:
 @pytest.mark.parametrize("read", [
     lambda winches, winch_id: winches.get(CALLER, winch_id),
     lambda winches, winch_id: winches.brought_forward(CALLER, winch_id, DAY),
-    lambda winches, winch_id: winches.day_data(CALLER, winch_id, DAY),
-    lambda winches, winch_id: winches.export_data(CALLER, winch_id, SQN_A, DAY),
-], ids=["get", "brought_forward", "day_data", "export_data"])
+], ids=["get", "brought_forward"])
 async def test_a_winch_the_caller_may_not_use_is_refused(read, winches):
     await assert_refused(read(winches, 99), NotFound, "Winch not found")
     await assert_refused(read(winches, WINCH_B.id), Forbidden, "Operator is not authorized for this winch")
@@ -79,51 +68,6 @@ async def test_brought_forward_reads_each_drum_and_the_latest_hours(repos, winch
     repos.day_logs.latest_hours.side_effect = {1: 100.5}.get
 
     assert await winches.brought_forward(CALLER, 1, DAY) == BroughtForwardInfoResponse(left=7, right=None, hours=100.5)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("checked", [True, False])
-async def test_day_data_combines_logs_launches_and_the_cable_check(checked, repos, winches):
-    repos.day_logs.list_for_day.return_value = [day_log()]
-    repos.launches.list_for_day.return_value = [LAUNCH]
-    repos.day_logs.has_cable_check.return_value = checked
-
-    assert await winches.day_data(CALLER, 1, DAY) == WinchDayDataResponse(
-        logs=[day_log()], launches=[LAUNCH], cable_check_verified=checked,
-    )
-    for read in (repos.day_logs.list_for_day, repos.launches.list_for_day, repos.day_logs.has_cable_check):
-        read.assert_awaited_once_with(1, DAY)
-
-
-# --- Export ---
-
-
-@pytest.mark.asyncio
-async def test_export_combines_everything_for_the_day(repos, winches):
-    repos.day_logs.list_for_day.return_value = [day_log()]
-    repos.launches.list_for_day.return_value = [LAUNCH]
-    repos.operators.list_for_squadron.return_value = [OP_A]
-    repos.launches.last_number_before.side_effect = lambda winch_id, drum, day: {"left": 7, "right": 3}[drum]
-
-    assert await winches.export_data(CALLER, 1, SQN_A, DAY) == ExportDataResponse(
-        winch=WINCH_1, logs=[day_log()], launches=[LAUNCH], operators=[OP_A],
-        brought_forward=BroughtForwardData(left=7, right=3),
-    )
-    for read in (repos.day_logs.list_for_day, repos.launches.list_for_day):
-        read.assert_awaited_once_with(1, DAY)
-    repos.operators.list_for_squadron.assert_awaited_once_with(SQN_A)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("principal", "winch_id", "squadron_id", "error", "message"), [
-    pytest.param(CALLER, 99, SQN_B, NotFound, "Winch not found", id="winch-missing"),
-    pytest.param(CALLER, WINCH_B.id, SQN_B, Forbidden, "Operator is not authorized for this winch", id="winch-refused"),
-    pytest.param(CALLER, 1, "GHOST VGS", Forbidden, "Squadron is not authorized", id="squadron-refused"),
-    pytest.param(BYPASS, 1, "GHOST VGS", NotFound, "Squadron not found", id="squadron-missing"),
-    pytest.param(BYPASS, 1, SQN_B, NotFound, "Operators not found", id="no-operators"),
-])
-async def test_export_checks_run_in_order(principal, winch_id, squadron_id, error, message, winches):
-    await assert_refused(winches.export_data(principal, winch_id, squadron_id, DAY), error, message)
 
 
 # --- A squadron's winches ---
