@@ -1,0 +1,19 @@
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "!/@(api|assets)/**",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/api/**",
+        "run": { "serviceId": "eagle-api", "region": "europe-west2", "pinTag": true }
+      },
+      { "source": "!/@(api|assets)/**", "destination": "/index.html" }
+    ]
+  }
+}
