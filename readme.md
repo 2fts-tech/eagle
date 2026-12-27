@@ -17,7 +17,7 @@ Viking Winch is built with a modern, robust technology stack designed for perfor
 
 Ensure your development environment meets the following requirements:
 
-- **Python**: `>=3.9` recommended 🐍
+- **Python**: `>=3.11` 🐍
 - **Node.js**: `>=18` recommended 🟢
 - **Docker**: Installed and running (along with Docker Compose) 📦
 - **uv**: Fast Python package installer and resolver (`curl -LsSf https://astral.sh/uv/install.sh | sh`) 🚀
@@ -87,6 +87,13 @@ uv run uvicorn main:app
 *(A `503 Service Unavailable` error means the API cannot reach the emulator. Check that it is running.)*
 
 The interactive API documentation will be available at: **[http://127.0.0.1:8000/docs#/](http://127.0.0.1:8000/docs#/)**
+
+The backend tests use the emulator too, in a project of their own, so your local data is safe:
+```bash
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 uv run pytest
+```
+
+How the data is laid out is in [ADR 0004](docs/adr/0004-firestore.md).
 
 ### 4. Frontend Setup 💻
 

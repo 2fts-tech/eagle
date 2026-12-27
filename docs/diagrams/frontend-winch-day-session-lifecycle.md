@@ -24,7 +24,7 @@ stateDiagram-v2
 |---|---|---|
 | `inspection` | `DailyInspectionPanel` | Enter the drum totals and hours, and sign the inspection |
 | `sign_on` | `SignOnPanel` | Sign on. It names whoever signed on last. |
-| `launch` | `LaunchPanel` | Sign the cable check, then launch and undo. Add a remark. Finish the day. |
+| `launch` | `LaunchPanel` | Sign the cable check, then launch and undo. Finish the day. Remarks can be typed, but the API refuses them until #156. |
 | `finished` | `SkylogValues` | See the day's totals and download the log |
 
 The stage depends on who asks. Two operators on the same winch can see different

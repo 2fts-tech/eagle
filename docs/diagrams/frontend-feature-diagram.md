@@ -187,8 +187,9 @@ loads.
    from `useDayOps()`, which shows a failure and loads the day again after a
    refusal.
 5. **Remarks:** `RemarksRepairsPanel` sends a remark to the API itself. Nothing in
-   the app shows remarks, so no other state changes. The export reads them from
-   the API. Repairs cannot be added in the app at the moment.
+   the app shows remarks, so no other state changes. The export has
+   room for them. Until #156 the API saves none: it answers 501, and the panel shows
+   "Remarks cannot be saved yet". Repairs cannot be added in the app at the moment.
 
 ## Feature Slices Directory Map
 

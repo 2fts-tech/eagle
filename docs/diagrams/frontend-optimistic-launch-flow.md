@@ -205,8 +205,8 @@ launch. The optimistic model handles this through one of two coordinated policie
 
 ### 3. Reconciling Server Confirmation
 - The backend assigns the canonical primary key (`id: number`) and the
-  official sequential launch number (`launch_number: number`, allocated while
-  the winch row is locked, as shown in
+  official sequential launch number (`launch_number: number`, allocated in
+  the transaction that saves the launch, as shown in
   `docs/diagrams/backend-orchestrated-write-sequence.md`).
 - Confirmation swaps the pending entry with the confirmed canonical record.
 

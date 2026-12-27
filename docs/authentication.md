@@ -21,7 +21,7 @@ The frontend controls the user experience, but it is not trusted to make authori
 When the user is signed out, the app renders `LoginPage`. When signed in, the
 app requests `/home`, which returns the operator and their squadron's winches. It
 opens the operational winch application only when the authenticated account
-resolves to one local operator.
+resolves to one saved user.
 
 ### 2.2 API token creation
 
@@ -53,11 +53,10 @@ CLERK_JWKS_URL=https://your-clerk-issuer/.well-known/jwks.json
 The token only needs to identify the Clerk user. For `/home`, and for any
 request from a user it has not seen before, the backend uses the verified Clerk
 `sub` to retrieve the user through the Clerk Backend API using
-`CLERK_SECRET_KEY`. Other requests use the operator already saved locally. The backend reads administrator-managed Clerk
+`CLERK_SECRET_KEY`. Other requests use the user already saved in Firestore. The backend reads administrator-managed Clerk
 `public_metadata` fields named `operator_sn` and `squadron_id`, validates them
-against the local database, and creates or updates the local operator
-projection. The local database remains the authorization source after
-provisioning.
+against Firestore, and creates or updates that person's record in `users`. Firestore
+remains the authorization source after that.
 
 ### 2.3 Attaching the token to requests
 
@@ -85,17 +84,18 @@ Each invitation must carry this `public_metadata`, which Clerk copies onto the n
 
 | Field | Required | Meaning |
 |---|---|---|
-| `operator_sn` | Yes | The operator's service number; becomes `operators.service_no`. The legacy key `service_no` is accepted as a fallback. |
-| `squadron_id` | Yes | Must match an existing `squadrons.id`. |
+| `operator_sn` | Yes | The operator's service number; becomes the ID of their record in `users`, so it cannot contain a slash. The legacy key `service_no` is accepted as a fallback. |
+| `squadron_id` | Yes | Must match the ID of a record in `squadrons` exactly, including capitals. |
 
-The Clerk user must also have a non-empty first and last name; together they become `operators.name`.
+The Clerk user must also have a non-empty first and last name; together they become the user's `name`.
 
 ### 3.3 What happens at sign-in
 
-- On the first authenticated API request, the backend fetches the Clerk user, validates the metadata, and creates the local operator row with the Clerk user ID in `auth_subject`.
-- Each `/home` request refreshes the operator's name and squadron from Clerk. The app sends one when it opens and when a new tab is added, so a squadron change applies the next time the app is opened. Other requests do not ask Clerk about a known operator.
+- On the first authenticated API request, the backend fetches the Clerk user, validates the metadata, and creates the user's record with the Clerk user ID in `auth_subject`.
+- Each `/home` request refreshes the user's name and squadron from Clerk. The app sends one when it opens and when a new tab is added, so a squadron change applies the next time the app is opened. Other requests do not ask Clerk about a known user.
 - If the metadata names a squadron that does not exist, the request is rejected with `403`.
 - If the metadata's `operator_sn` is already linked to a different Clerk user, or changes for an already-linked user, the request is rejected with `403`. Relinking is an administrator action in the database.
+- If two users have the same Clerk user ID, that login is rejected with `403` until an administrator fixes it. Signing in never creates a second one, so this can only come from editing the database by hand.
 
 ## 4. Backend token validation
 
@@ -108,7 +108,7 @@ The backend implementation is in `backend/auth.py`. Protected routers depend on 
 5. Verify the JWT signature using an allowed asymmetric algorithm.
 6. Verify the configured issuer and audience.
 7. Require `exp`, `iat`, and a non-empty `sub` claim.
-8. Resolve `sub` to a local operator with `OperatorService.resolve` and convert the result into a `Principal`. `resolve` asks Clerk only about a user it has not seen before. `/home` depends on `get_refreshed_principal` instead, which calls `OperatorService.refresh` and always asks Clerk.
+8. Find the user whose `auth_subject` is `sub` with `UserService.resolve` and convert the result into a `Principal`. `resolve` asks Clerk only about a user it has not seen before. `/home` depends on `get_refreshed_principal` instead, which calls `UserService.refresh` and always asks Clerk.
 
 Step 3 reads the token's issuer before verification, but only to reject a token from another issuer early; without it, that token's unknown signing key would force a key refetch. Nothing read from an unverified token is ever used to accept it.
 
@@ -134,7 +134,7 @@ Principal(
 )
 ```
 
-Every principal is one individual operator: `operator_sn` and `squadron_id` come from the local operator row resolved from the Clerk `sub`. Authorization checks compare the requested squadron, winch, and operator against these values.
+Every principal is one person: `operator_sn` and `squadron_id` come from the user record found with the Clerk `sub`. Authorization checks compare the requested squadron, winch, and operator against these values.
 
 `Principal` also has a `bypass_authorization` flag, `False` by default. Only the test dependency override in `backend/conftest.py` sets it; a principal built from a real token never does.
 
@@ -157,8 +157,6 @@ an explicit administrator allow-list. Configure the backend with:
 ```text
 ENVIRONMENT=preview
 ADMIN_OPERATOR_SERVICE_NOS=OFF-1001
-
-APP_TIMEZONE=UTC
 ```
 
 The endpoint is available only when `ENVIRONMENT` is `local` or `preview`;
@@ -176,18 +174,16 @@ inside their own transaction, so the check and the work see the same data.
 
 ### Winches
 
-`winch` loads the winch and checks its squadron. `lock_winch` makes the same
-check after locking the winch, and is used by everything that changes a winch's
-day:
+`winch` loads the winch and checks its squadron:
 
 - Individual-operator principals may access only winches in the resolved
   operator's squadron.
 
-Every endpoint under `/winches/{winch_id}` makes one of these two checks. A launch must also belong to the winch in the path, or the request is refused with `404`.
+Every endpoint under `/winches/{winch_id}` makes this check, except the two for remarks and repairs, which answer `501` and touch nothing until #156. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`.
 
-### Operators
+### Users
 
-`operator` ensures the requested operator exists and matches the caller's authorization:
+`user` ensures the requested operator exists and matches the caller's authorization:
 
 - An individual-operator principal may act only as the operator represented by its token.
 - No endpoint lists the operators in a squadron. A winch's day names only the
@@ -199,7 +195,7 @@ someone has signed on to the winch that day, only the latest person to sign on
 may record, under their own service number or their trainee's. Before that, the
 caller may record only under their own.
 
-Requests do not name the caller or the squadron. The backend takes the caller from the token and the squadron from the winch, so neither can be made up. The people a request does name are checked: the driver of a launch as above, and a trainee, worker or supervisor must be in the winch's squadron.
+Requests do not name the caller or the squadron. The backend takes the caller from the token and the squadron from the winch, so neither can be made up. The people a request does name are checked: the driver of a launch as above, and a trainee must be in the winch's squadron.
 
 ### Administrators
 
@@ -233,9 +229,9 @@ VITE_API_URL=...
 
 Each Clerk user must have an individual account. Each invitation must set
 `public_metadata.operator_sn` and `public_metadata.squadron_id` (see §3.2);
-the first authenticated API request then creates the local operator row with
+the first authenticated API request then creates the user's record with
 the Clerk user ID in `auth_subject`. Existing
-operators are refreshed from the Clerk profile when the app is opened. Shared squadron
+users are refreshed from the Clerk profile when the app is opened. Shared squadron
 credentials are not supported after cutover, and the frontend no longer asks
 the user to select an operator.
 
@@ -278,18 +274,21 @@ backend loads the Clerk issuer, audience and JWKS configuration
 JWT signature, issuer, audience, exp, iat, and sub are verified
         |
         v
-the backend resolves the Clerk subject to a database operator
+the backend finds the user linked to the Clerk subject
         |
         v
 the service checks squadron/winch/operator ownership
         |
         v
-repository reads or writes the database
+repository reads or writes Firestore
 ```
 
 At no point does the backend trust browser-selected operator, squadron, or
 client-side profile data as proof of authorization. Provider identity is resolved
-server-side to the local operator and squadron records.
+server-side to the saved user and squadron records.
+
+Browsers cannot reach Firestore themselves. `backend/firestore.rules` refuses every
+read and write that does not come from the API.
 
 ## 11. Operational checklist
 

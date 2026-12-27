@@ -53,9 +53,9 @@ The catalogue distinguishes:
 ## System boundary
 
 The system under test includes the React/Vite web client, FastAPI API,
-SQLAlchemy persistence layer, authentication integration, spreadsheet export,
+Firestore persistence layer, authentication integration, spreadsheet export,
 and the CI test automation in this repository. External identity providers,
-the MySQL service, browsers, and the user's operating environment are
+the Firestore service, browsers, and the user's operating environment are
 dependencies rather than components controlled by the application.
 
 ## Assumptions and decisions
