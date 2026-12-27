@@ -26,6 +26,8 @@ OUTAGES = (
 for options in (base_client._DEFAULT_CHANNEL_OPTIONS, base_client._GRPC_MSG_SIZE_OPTIONS):
     options.append(("grpc.max_reconnect_backoff_ms", 5000))
 
+MAX_TRIES = 5  # the same as the library's own limit
+
 Repos = TypeVar("Repos")
 Result = TypeVar("Result")
 
@@ -64,9 +66,18 @@ class TransactionRunner(Generic[Repos]):
             tries += 1
             return await fn(self._build_repos(client, tx))
 
+        async def transact() -> Result:
+            while True:
+                try:
+                    return await async_transactional(attempt)(client.transaction(read_only=read_only))
+                except google.Aborted:
+                    # A clash can make Firestore refuse a read. The library only tries again when it refuses a save.
+                    if tries >= MAX_TRIES:
+                        raise
+
         # Not asyncio.timeout, which would also wait for the library to roll back. With the
         # database frozen, that takes over a minute.
-        task = asyncio.create_task(async_transactional(attempt)(client.transaction(read_only=read_only)))
+        task = asyncio.create_task(transact())
         task.add_done_callback(lambda task: task.cancelled() or task.exception())  # or asyncio logs it as never read
         try:
             done, _ = await asyncio.wait({task}, timeout=self._time_limit)

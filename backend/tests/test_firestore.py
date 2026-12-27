@@ -91,6 +91,23 @@ async def test_a_run_past_the_time_limit_saves_nothing(db):
     assert await saved(db) is None
 
 
+@pytest.mark.asyncio
+async def test_a_run_refused_while_reading_runs_again(db):
+    """Google's servers do this in about one clash in fifty. The emulator never does."""
+    tries = 0
+
+    async def fn(counter):
+        nonlocal tries
+        tries += 1
+        counter.set(tries)
+        if tries == 1:
+            raise google.Aborted("Aborted due to cross-transaction contention")
+        return "done"
+
+    assert await TransactionRunner(Counter).run(fn) == "done"
+    assert await saved(db) == {"n": 2}
+
+
 def chained(cause: Exception) -> Exception:
     """The library reports an outage like this."""
     error = ValueError("The transaction has no transaction ID, so it cannot be rolled back.")
