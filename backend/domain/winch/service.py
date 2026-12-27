@@ -8,9 +8,9 @@ from domain.auth.service import AuthorizationService
 from domain.day_log.entities import DayProgress
 from domain.launch.entities import Drum
 from domain.launch.schema import LaunchView
-from domain.operator.entities import Operator
-from domain.operator.schema import Person
 from domain.repositories import Repos
+from domain.user.entities import User
+from domain.user.schema import Person
 from domain.winch.schema import (
     BroughtForward,
     DrumNumbers,
@@ -24,9 +24,9 @@ from domain.winch.schema import (
 )
 
 
-def _find_people(operators: list[Operator]) -> Callable[[str], Person]:
+def _find_people(users: list[User]) -> Callable[[str], Person]:
     """Look people up by service number. Anyone who has left the squadron is named by theirs."""
-    names = {operator.service_no: operator.name for operator in operators}
+    names = {user.service_no: user.name for user in users}
     return lambda service_no: Person(service_no=service_no, name=names.get(service_no, service_no))
 
 
@@ -46,7 +46,7 @@ class WinchService:
         winch = await self._authz.winch(repos, principal, winch_id)
         logs = await repos.day_logs.list_for_day(winch_id, day)
         launches = await repos.launches.list_for_day(winch_id, day)
-        person = _find_people(await repos.operators.list_for_squadron(winch.squadron_id))
+        person = _find_people(await repos.users.list_for_squadron(winch.squadron_id))
         progress = DayProgress(logs)
         if progress.finish:
             # Only the next inspection's corrections can be dated after the finish, and they are not launches.
@@ -92,7 +92,7 @@ class WinchService:
         day = self._now().date()
         progress = DayProgress(await repos.day_logs.list_for_day(winch_id, day))
         launches = await repos.launches.list_for_day(winch_id, day)
-        person = _find_people(await repos.operators.list_for_squadron(winch.squadron_id))
+        person = _find_people(await repos.users.list_for_squadron(winch.squadron_id))
         sign_on = progress.sign_on
 
         def on_drum(drum: Drum) -> list[LaunchView]:

@@ -1,6 +1,6 @@
 import pytest
 
-from domain.operator.identity import fetch_clerk_operator
+from domain.user.identity import fetch_clerk_profile
 
 
 @pytest.mark.asyncio
@@ -30,8 +30,8 @@ async def test_clerk_provisioning_uses_first_and_last_name_not_username(monkeypa
             return MockResponse()
 
     monkeypatch.setenv("CLERK_SECRET_KEY", "test-secret")
-    monkeypatch.setattr("domain.operator.identity.httpx.AsyncClient", lambda **kwargs: MockClient())
+    monkeypatch.setattr("domain.user.identity.httpx.AsyncClient", lambda **kwargs: MockClient())
 
-    operator = await fetch_clerk_operator("user_123")
+    user = await fetch_clerk_profile("user_123")
 
-    assert operator.name == "Jane Smith"
+    assert user.name == "Jane Smith"

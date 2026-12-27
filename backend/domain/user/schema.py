@@ -1,6 +1,6 @@
 from core.schemas import ORMModel
 
-class OperatorRead(ORMModel):
+class UserRead(ORMModel):
     service_no: str
     name: str
     squadron_id: str

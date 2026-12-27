@@ -74,7 +74,7 @@ class DayLogService:
         self._require_under_way(progress)
         trainee_sn = payload.trainee_sn
         if trainee_sn is not None:
-            trainee = await repos.operators.get(trainee_sn)
+            trainee = await repos.users.get(trainee_sn)
             if (
                 trainee is None
                 or trainee.squadron_id != winch.squadron_id

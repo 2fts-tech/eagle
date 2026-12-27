@@ -3,41 +3,41 @@ from dataclasses import replace
 
 from core.errors import Forbidden
 from database.transaction import TransactionRunner
-from domain.operator.entities import NewOperator, Operator
-from domain.operator.identity import ClerkOperator
 from domain.repositories import Repos
+from domain.user.entities import NewUser, User
+from domain.user.identity import ClerkProfile
 
 
-class OperatorService:
+class UserService:
     def __init__(
         self,
         tx: TransactionRunner[Repos],
-        fetch_clerk_operator: Callable[[str], Awaitable[ClerkOperator]],
+        fetch_clerk_profile: Callable[[str], Awaitable[ClerkProfile]],
     ):
         self._tx = tx
-        self._fetch_clerk_operator = fetch_clerk_operator
+        self._fetch_clerk_profile = fetch_clerk_profile
 
-    async def resolve(self, subject: str) -> Operator:
-        """The operator for a Clerk user, as last saved here. Clerk is asked only about a new user."""
-        operator = await self._tx.run(lambda repos: repos.operators.get_by_auth_subject(subject))
-        return operator or await self.refresh(subject)
+    async def resolve(self, subject: str) -> User:
+        """The user for a Clerk login, as last saved here. Clerk is asked only about a new one."""
+        user = await self._tx.run(lambda repos: repos.users.get_by_auth_subject(subject))
+        return user or await self.refresh(subject)
 
-    async def refresh(self, subject: str) -> Operator:
-        """Add or update the operator for a Clerk user from their Clerk profile."""
-        profile = await self._fetch_clerk_operator(subject)
+    async def refresh(self, subject: str) -> User:
+        """Add or update the user for a Clerk login from their Clerk profile."""
+        profile = await self._fetch_clerk_profile(subject)
         return await self._tx.run(lambda repos: self._link(repos, subject, profile))
 
-    async def _link(self, repos: Repos, subject: str, profile: ClerkOperator) -> Operator:
+    async def _link(self, repos: Repos, subject: str, profile: ClerkProfile) -> User:
         if not await repos.squadrons.exists(profile.squadron_id):
             raise Forbidden("Operator's squadron is not configured")
 
-        linked = await repos.operators.get_by_auth_subject(subject)
-        holder = await repos.operators.get(profile.service_no)
+        linked = await repos.users.get_by_auth_subject(subject)
+        holder = await repos.users.get(profile.service_no)
         if holder is not None and (linked is None or holder.service_no != linked.service_no):
             raise Forbidden("Operator service number is already linked to another identity")
 
         if linked is None:
-            return await repos.operators.add(NewOperator(
+            return await repos.users.add(NewUser(
                 service_no=profile.service_no,
                 auth_subject=subject,
                 name=profile.name,
@@ -49,7 +49,7 @@ class OperatorService:
         updated = replace(linked, name=profile.name, squadron_id=profile.squadron_id)
         # Usually nothing has changed, and writing anyway would make sign-ins queue for this row.
         if updated != linked:
-            await repos.operators.update_identity(
+            await repos.users.update_identity(
                 linked.service_no, name=profile.name, squadron_id=profile.squadron_id,
             )
         return updated

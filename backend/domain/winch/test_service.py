@@ -8,7 +8,7 @@ from core.errors import Forbidden, NotFound
 from core.principal import Principal
 from domain.day_log.entities import DayLog
 from domain.launch.entities import Launch
-from domain.operator.entities import Operator
+from domain.user.entities import User
 from domain.winch.entities import Winch
 from domain.winch.service import WinchService
 
@@ -19,13 +19,13 @@ CALLER = Principal(subject="user", squadron_id=SQN_A, operator_sn="OP-A")
 
 WINCH_1 = Winch(id=1, registration="W1", squadron_id=SQN_A)
 WINCH_B = Winch(id=3, registration="W3", squadron_id=SQN_B)
-OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id=SQN_A)
+OP_A = User(service_no="OP-A", name="Jane Smith", squadron_id=SQN_A)
 
 
 @pytest.fixture
 def winches(repos, tx):
     repos.winches.get.side_effect = {winch.id: winch for winch in (WINCH_1, WINCH_B)}.get
-    repos.operators.get.side_effect = {"OP-A": OP_A}.get
+    repos.users.get.side_effect = {"OP-A": OP_A}.get
     return WinchService(tx, now=lambda: NOW)
 
 
@@ -50,7 +50,7 @@ async def test_a_winch_the_caller_may_not_use_is_refused(read, winches):
 
 @pytest.mark.asyncio
 async def test_export_names_people_from_the_winchs_squadron_on_the_day_asked_for(repos, winches):
-    repos.operators.list_for_squadron.side_effect = {SQN_A: [OP_A]}.get
+    repos.users.list_for_squadron.side_effect = {SQN_A: [OP_A]}.get
     repos.launches.list_for_day.side_effect = lambda winch_id, day: {(1, DAY): [
         Launch(launch_id=launch_id, launch_number=launch_id, squadron_id=SQN_A, winch_id=1, drum="right",
                timestamp=datetime(2026, 6, 6, 9, 0, 0), operator_sn=driver)
@@ -86,7 +86,7 @@ async def test_today_is_the_servers_day_in_utc(repos, winches):
     (None, None),
 ])
 async def test_today_shows_whoever_was_saved_as_the_trainee(saved, trainee, repos, winches):
-    repos.operators.list_for_squadron.side_effect = {SQN_A: [OP_A]}.get
+    repos.users.list_for_squadron.side_effect = {SQN_A: [OP_A]}.get
     repos.day_logs.list_for_day.return_value = [
         DayLog(id=log_id, squadron_id=SQN_A, winch_id=1, type=log_type, timestamp=datetime(2026, 6, 6, 9, 0, 0),
                operator_sn="OP-A", trainee=saved, hours=None)

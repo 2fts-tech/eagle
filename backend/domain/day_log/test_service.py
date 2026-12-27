@@ -11,7 +11,7 @@ from domain.day_log.entities import DayLog, NewDayLog
 from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
 from domain.day_log.service import DayLogService
 from domain.launch.entities import NewLaunch
-from domain.operator.entities import Operator
+from domain.user.entities import User
 from domain.winch.entities import Winch
 from domain.winch.service import WinchService
 
@@ -30,8 +30,8 @@ STEPS = {
 }
 
 
-def operator(service_no: str, squadron_id: str) -> Operator:
-    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id)
+def user(service_no: str, squadron_id: str) -> User:
+    return User(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
 def so_far(*types: str, hours: float | None = 100.5) -> list[DayLog]:
@@ -56,8 +56,8 @@ def day_logs(repos, tx, winches):
     repos.winches.lock.side_effect = {
         1: Winch(id=1, registration="W1", squadron_id=SQN_A), 2: Winch(id=2, registration="W2", squadron_id=SQN_B),
     }.get
-    repos.operators.get.side_effect = {
-        "OP-A": operator("OP-A", SQN_A), "OP-A2": operator("OP-A2", SQN_A), "OP-B": operator("OP-B", SQN_B),
+    repos.users.get.side_effect = {
+        "OP-A": user("OP-A", SQN_A), "OP-A2": user("OP-A2", SQN_A), "OP-B": user("OP-B", SQN_B),
     }.get
     repos.day_logs.list_for_day.side_effect = lambda winch_id, day: {(1, DAY): so_far("di")}[winch_id, day]
     repos.launches.last_number_before.side_effect = lambda winch_id, drum, day: {

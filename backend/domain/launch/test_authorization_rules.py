@@ -18,8 +18,8 @@ from sqlalchemy import func, select
 from auth import Principal, get_current_principal
 from domain.day_log.model import Day_Log
 from domain.launch.model import Launch
-from domain.operator.model import Operator
 from domain.squadron.model import Squadron
+from domain.user.model import User
 from domain.winch.model import Winch
 from main import app
 
@@ -54,7 +54,7 @@ async def world(db_session):
     now = datetime.now(timezone.utc)
     db_session.add_all([Squadron(id=SQN_A), Squadron(id=SQN_B), Winch(id=WINCH, registration="W1", squadron_id=SQN_A)])
     db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=sqn)
+        User(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=sqn)
         for sn, sqn in [("OP-A", SQN_A), ("OP-A2", SQN_A), ("OP-B", SQN_B)]
     ])
     # Today's inspection and cable check, so requests get as far as the permission checks.

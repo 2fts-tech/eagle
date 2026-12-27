@@ -12,7 +12,7 @@ from domain.day_log.entities import DayLog
 from domain.launch.entities import Launch, NewLaunch
 from domain.launch.schema import LaunchCreate
 from domain.launch.service import LaunchService
-from domain.operator.entities import Operator
+from domain.user.entities import User
 from domain.winch.entities import Winch
 
 SQN_A, SQN_B = "A VGS", "B VGS"
@@ -35,8 +35,8 @@ def day_log(log_type: str, **changes) -> DayLog:
     return replace(log, **changes)
 
 
-def operator(service_no: str, squadron_id: str) -> Operator:
-    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id)
+def user(service_no: str, squadron_id: str) -> User:
+    return User(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
 @pytest.fixture
@@ -46,8 +46,8 @@ def launches(repos, tx):
         1: Winch(id=1, registration="W1", squadron_id=SQN_A), 2: Winch(id=2, registration="W2", squadron_id=SQN_B),
     }
     repos.winches.get.side_effect = repos.winches.lock.side_effect = saved_winches.get
-    repos.operators.get.side_effect = {
-        "OP-A": operator("OP-A", SQN_A), "OP-A2": operator("OP-A2", SQN_A), "OP-B": operator("OP-B", SQN_B),
+    repos.users.get.side_effect = {
+        "OP-A": user("OP-A", SQN_A), "OP-A2": user("OP-A2", SQN_A), "OP-B": user("OP-B", SQN_B),
     }.get
     repos.day_logs.list_for_day.return_value = [day_log("cable_check")]
     ids = count(1)

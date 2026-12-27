@@ -17,14 +17,14 @@ class HomeService:
         self._authz = AuthorizationService()
 
     async def get(self, principal: Principal) -> Home:
-        """The signed-in operator, and how far each of their squadron's winches has got today."""
+        """The signed-in user, and how far each of their squadron's winches has got today."""
         return await self._tx.run(lambda repos: self._get(repos, principal))
 
     async def _get(self, repos: Repos, principal: Principal) -> Home:
-        operator = await self._authz.operator(repos, principal, principal.operator_sn)
-        winches = await repos.winches.list_for_squadron(operator.squadron_id)
-        logs = await repos.day_logs.list_for_squadron_day(operator.squadron_id, self._now().date())
-        return Home(operator=operator, winches=[
+        user = await self._authz.user(repos, principal, principal.operator_sn)
+        winches = await repos.winches.list_for_squadron(user.squadron_id)
+        logs = await repos.day_logs.list_for_squadron_day(user.squadron_id, self._now().date())
+        return Home(operator=user, winches=[
             HomeWinch(
                 id=winch.id,
                 registration=winch.registration,

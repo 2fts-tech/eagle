@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from core.schemas import ORMModel, UtcDatetime
 from domain.day_log.entities import Stage
 from domain.launch.schema import LaunchView
-from domain.operator.schema import Person
+from domain.user.schema import Person
 
 
 class WinchRead(ORMModel):

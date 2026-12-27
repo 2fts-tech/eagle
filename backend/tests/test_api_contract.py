@@ -22,8 +22,8 @@ from database.session import get_db
 from domain.day_log.model import Day_Log
 from domain.launch.model import Launch
 from domain.launch.repository import LaunchRepository
-from domain.operator.model import Operator
 from domain.squadron.model import Squadron
+from domain.user.model import User
 from domain.winch.model import Winch
 from main import app
 
@@ -46,7 +46,7 @@ async def world(db_session):
         Winch(id=2, registration="W2", squadron_id=SQN_B),
     ])
     db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=f"Operator {sn}", squadron_id=sqn)
+        User(service_no=sn, auth_subject=f"user_{sn}", name=f"Operator {sn}", squadron_id=sqn)
         for sn, sqn in [("OP-A", SQN_A), ("OP-A2", SQN_A), ("OP-B", SQN_B)]
     ])
     await db_session.commit()
@@ -671,7 +671,7 @@ async def test_sign_in_fails_when_clerk_does(reply, status, detail, world, clerk
 
     assert_refused(response, status, detail)
     assert "Retry-After" not in response.headers
-    assert await count(world, Operator) == 3
+    assert await count(world, User) == 3
 
 
 @pytest.mark.asyncio
@@ -696,7 +696,7 @@ async def test_sign_in_refuses_a_conflicting_profile(subject, metadata, detail, 
     clerk(httpx.Response(200, json={**CLERK_PROFILE, "public_metadata": metadata}))
 
     assert_refused(await get_home(subject), 403, detail)
-    assert await count(world, Operator) == 3
+    assert await count(world, User) == 3
 
 
 # --- Outages ---

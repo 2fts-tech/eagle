@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 
 from domain.day_log.entities import WinchStatus
-from domain.operator.schema import OperatorRead
+from domain.user.schema import UserRead
 
 
 class HomeWinch(BaseModel):
@@ -11,5 +11,5 @@ class HomeWinch(BaseModel):
 
 
 class Home(BaseModel):
-    operator: OperatorRead
+    operator: UserRead
     winches: list[HomeWinch]

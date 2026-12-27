@@ -48,7 +48,7 @@ allow_indirect_imports = True
 source_modules =
     domain.*.service
     domain.*.entities
-    domain.operator.identity
+    domain.user.identity
     core
 forbidden_modules =
     domain.*.router
@@ -75,6 +75,6 @@ forbidden_modules =
 allowed_imports =
     domain.day_log.repository -> domain.day_log.model
     domain.launch.repository -> domain.launch.model
-    domain.operator.repository -> domain.operator.model
+    domain.user.repository -> domain.user.model
     domain.squadron.repository -> domain.squadron.model
     domain.winch.repository -> domain.winch.model

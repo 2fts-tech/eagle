@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.errors import Forbidden, ServiceUnavailable
-from domain.operator.entities import NewOperator, Operator
-from domain.operator.identity import ClerkOperator
-from domain.operator.service import OperatorService
+from domain.user.entities import NewUser, User
+from domain.user.identity import ClerkProfile
+from domain.user.service import UserService
 
-PROFILE = ClerkOperator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
-JANE = Operator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
-NEW_JANE = NewOperator(
+PROFILE = ClerkProfile(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
+JANE = User(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
+NEW_JANE = NewUser(
     service_no="OP-1", auth_subject="user_1", name="Jane Smith", squadron_id="A VGS",
 )
 
@@ -21,44 +21,44 @@ def sign_in(repos, tx):
     """Open the app as user_1, with this reply from Clerk."""
     repos.squadrons.exists.return_value = True
 
-    async def refresh(profile: ClerkOperator = PROFILE) -> Operator:
-        return await OperatorService(tx, AsyncMock(return_value=profile)).refresh("user_1")
+    async def refresh(profile: ClerkProfile = PROFILE) -> User:
+        return await UserService(tx, AsyncMock(return_value=profile)).refresh("user_1")
 
     return refresh
 
 
-def link(repos, linked: Operator | None, *others: Operator) -> None:
-    """Link user_1 to an operator, and save others that belong to someone else."""
+def link(repos, linked: User | None, *others: User) -> None:
+    """Link user_1 to a user, and save others that belong to someone else."""
     saved = {o.service_no: o for o in (linked, *others) if o}
-    repos.operators.get_by_auth_subject.side_effect = {"user_1": linked}.get
+    repos.users.get_by_auth_subject.side_effect = {"user_1": linked}.get
     # A new object each time, as the real repository returns.
-    repos.operators.get.side_effect = lambda sn: replace(saved[sn]) if sn in saved else None
+    repos.users.get.side_effect = lambda sn: replace(saved[sn]) if sn in saved else None
 
 
 def assert_nothing_written(repos) -> None:
-    repos.operators.add.assert_not_awaited()
-    repos.operators.update_identity.assert_not_awaited()
+    repos.users.add.assert_not_awaited()
+    repos.users.update_identity.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_first_sign_in_adds_the_operator(repos, sign_in):
-    repos.operators.add.return_value = JANE
+async def test_first_sign_in_adds_the_user(repos, sign_in):
+    repos.users.add.return_value = JANE
 
     assert await sign_in() == JANE
-    repos.operators.add.assert_awaited_once_with(NEW_JANE)
+    repos.users.add.assert_awaited_once_with(NEW_JANE)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", [{"name": "Jane Jones"}, {"squadron_id": "B VGS"}], ids=["name", "squadron"])
-async def test_a_changed_profile_updates_the_operator(change, repos, sign_in):
+async def test_a_changed_profile_updates_the_user(change, repos, sign_in):
     link(repos, JANE)
     changed = replace(JANE, **change)
 
     assert await sign_in(replace(PROFILE, **change)) == changed
-    repos.operators.update_identity.assert_awaited_once_with(
+    repos.users.update_identity.assert_awaited_once_with(
         "OP-1", name=changed.name, squadron_id=changed.squadron_id,
     )
-    repos.operators.add.assert_not_awaited()
+    repos.users.add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ async def test_no_transaction_starts_when_clerk_fails():
     clerk = AsyncMock(side_effect=ServiceUnavailable("Clerk is unavailable"))
 
     with pytest.raises(ServiceUnavailable, match="^Clerk is unavailable$"):
-        await OperatorService(tx, clerk).refresh("user_1")
+        await UserService(tx, clerk).refresh("user_1")
 
     clerk.assert_awaited_once_with("user_1")
     tx.run.assert_not_awaited()
@@ -112,7 +112,7 @@ async def test_a_known_user_is_resolved_without_asking_clerk(repos, tx):
     link(repos, JANE)
     clerk = AsyncMock()
 
-    assert await OperatorService(tx, clerk).resolve("user_1") == JANE
+    assert await UserService(tx, clerk).resolve("user_1") == JANE
     clerk.assert_not_awaited()
     assert_nothing_written(repos)
 
@@ -120,18 +120,18 @@ async def test_a_known_user_is_resolved_without_asking_clerk(repos, tx):
 @pytest.mark.asyncio
 async def test_an_unknown_user_is_resolved_by_asking_clerk(repos, tx):
     repos.squadrons.exists.return_value = True
-    repos.operators.add.return_value = JANE
+    repos.users.add.return_value = JANE
     clerk = AsyncMock(return_value=PROFILE)
 
-    assert await OperatorService(tx, clerk).resolve("user_1") == JANE
+    assert await UserService(tx, clerk).resolve("user_1") == JANE
     clerk.assert_awaited_once_with("user_1")
-    repos.operators.add.assert_awaited_once_with(NEW_JANE)
+    repos.users.add.assert_awaited_once_with(NEW_JANE)
 
 
 @pytest.mark.asyncio
-async def test_a_repeated_transaction_adds_the_same_operator(repos, tx, sign_in):
-    repos.operators.add.return_value = JANE
+async def test_a_repeated_transaction_adds_the_same_user(repos, tx, sign_in):
+    repos.users.add.return_value = JANE
     tx.times = 2
 
     assert await sign_in() == JANE
-    assert [call.args for call in repos.operators.add.await_args_list] == [(NEW_JANE,), (NEW_JANE,)]
+    assert [call.args for call in repos.users.add.await_args_list] == [(NEW_JANE,), (NEW_JANE,)]

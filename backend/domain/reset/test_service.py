@@ -10,10 +10,10 @@ from core.principal import Principal
 from database.transaction import TransactionRunner
 from domain.day_log.model import Day_Log
 from domain.launch.model import Launch
-from domain.operator.model import Operator
 from domain.repositories import Repos
 from domain.reset.service import ResetService
 from domain.squadron.model import Squadron
+from domain.user.model import User
 from domain.winch.model import Winch
 
 ADMIN = Principal(subject="admin", squadron_id="testvgs", operator_sn="ADMIN-1")
@@ -36,7 +36,7 @@ async def test_reset_is_idempotent_with_hardcoded_test_state(db_session, monkeyp
     db_session.add_all(
         [
             Squadron(id="testvgs"),
-            Operator(
+            User(
                 service_no="ADMIN-1",
                 auth_subject="admin",
                 name="Admin",

@@ -7,8 +7,8 @@ from sqlalchemy import select
 from domain.launch import entities
 from domain.launch.model import Launch
 from domain.launch.repository import LaunchRepository
-from domain.operator.model import Operator
 from domain.squadron.model import Squadron
+from domain.user.model import User
 from domain.winch.model import Winch
 
 
@@ -123,8 +123,8 @@ async def test_list_for_day_orders_by_launch_id_asc(db_session):
     """Test that list_for_day orders records by launch_id ASC."""
     squadron = Squadron(id="123 VGS")
     winch = Winch(id=1, registration="EF 34 GH", squadron_id="123 VGS")
-    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
-    db_session.add_all([squadron, winch, operator])
+    user = User(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
+    db_session.add_all([squadron, winch, user])
     await db_session.commit()
 
     l1 = make_launch(launch_number=100, timestamp=datetime(2026, 6, 6, 9, 0, 0))
@@ -179,8 +179,8 @@ async def test_next_day_brought_forward_with_correction(db_session):
     """Test last_number_before reflects the latest correction before current_day."""
     squadron = Squadron(id="123 VGS")
     winch = Winch(id=1, registration="EF 34 GH", squadron_id="123 VGS")
-    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
-    db_session.add_all([squadron, winch, operator])
+    user = User(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
+    db_session.add_all([squadron, winch, user])
 
     # Day 1: normal launch 10, then downward correction to 5
     l1 = make_launch(launch_number=10, timestamp=datetime(2026, 6, 5, 9, 0, 0), drum="left")

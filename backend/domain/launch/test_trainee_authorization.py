@@ -13,8 +13,8 @@ from sqlalchemy import func, select
 from auth import Principal, get_current_principal
 from domain.day_log.model import Day_Log
 from domain.launch.model import Launch
-from domain.operator.model import Operator
 from domain.squadron.model import Squadron
+from domain.user.model import User
 from domain.winch.model import Winch
 from main import app
 
@@ -48,7 +48,7 @@ async def seeded(db_session):
         Winch(id=OTHER_WINCH, registration="Winch 1461", squadron_id=SQN),
     ])
     db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=SQN)
+        User(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=SQN)
         for sn in (INSTRUCTOR, OTHER_INSTRUCTOR, TRAINEE, OTHER_TRAINEE)
     ])
     now = _now()

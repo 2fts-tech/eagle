@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .squadron import Squadron
 
-class Operator(Base):
+class User(Base):
     __tablename__ = "operators"
     __table_args__ = (UniqueConstraint("auth_subject", name="uq_operators_auth_subject"),)
 

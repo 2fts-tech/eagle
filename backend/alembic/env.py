@@ -15,8 +15,8 @@ from database.credentials import resolve_db_password
 # Ensure all domain models are imported so Alembic sees them
 from domain.day_log.model import Day_Log  # noqa: F401
 from domain.launch.model import Launch  # noqa: F401
-from domain.operator.model import Operator  # noqa: F401
 from domain.squadron.model import Squadron  # noqa: F401
+from domain.user.model import User  # noqa: F401
 from domain.winch.model import Winch  # noqa: F401
 
 load_dotenv()

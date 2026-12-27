@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .squadron import Squadron
     from .winch import Winch
-    from .operator import Operator
+    from .user import User
 
 class Launch(Base):
     __tablename__ = "launches"
@@ -27,4 +27,4 @@ class Launch(Base):
 
     squadron: Mapped["Squadron"] = relationship()
     winch: Mapped["Winch"] = relationship()
-    operator: Mapped["Operator"] = relationship()
+    operator: Mapped["User"] = relationship()
