@@ -20,7 +20,7 @@ else
 end
 
 cd $repo_root
-echo "Stopping Docker services (preserving volumes)..."
+echo "Stopping Docker services..."
 docker compose down --remove-orphans
 
 echo "Stack stopped."

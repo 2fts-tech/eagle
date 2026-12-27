@@ -1,51 +1,49 @@
 import pytest
-from sqlalchemy import event
-from sqlalchemy.dialects import mysql
+from pydantic import ValidationError
 
-from domain.winch import entities
-from domain.winch.repository import WinchRepository
-from domain.winch.model import Winch
+from domain.winch.entities import Counters, Winch
 
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("read", [WinchRepository.get, WinchRepository.lock])
-async def test_get_and_lock_return_the_winch_or_nothing(read, db_session):
-    db_session.add_all([
-        Winch(id=17, registration="AB 12 CD", squadron_id="123 VGS"),
-        Winch(id=22, registration="EF 34 GH", squadron_id="123 VGS"),
-    ])
-    await db_session.commit()
-    winches = WinchRepository(db_session)
-
-    assert await read(winches, 17) == entities.Winch(id=17, registration="AB 12 CD", squadron_id="123 VGS")
-    assert await read(winches, 99) is None
+W9 = {"registration": "AB 12 CD", "squadron_id": "123 VGS", "counters": {"left": 7, "right": None, "hours": 3}}
 
 
 @pytest.mark.asyncio
-async def test_only_lock_locks_the_row(db_session):
-    # SQLite ignores row locks, so look at the query as MySQL would get it.
-    queries = []
-    event.listen(db_session.sync_session, "do_orm_execute",
-                 lambda state: queries.append(str(state.statement.compile(dialect=mysql.dialect()))))
+async def test_get_returns_the_winch_or_nothing(db, runner):
+    await db.document("winches/9").set(W9)
+    await db.document("winches/10").set({"registration": "NEW", "squadron_id": "123 VGS"})
 
-    await WinchRepository(db_session).get(17)
-    await WinchRepository(db_session).lock(17)
-
-    assert [query.endswith("FOR UPDATE") for query in queries] == [False, True]
+    assert await runner.read(lambda repos: repos.winches.get(9)) == Winch(
+        id=9, registration="AB 12 CD", squadron_id="123 VGS", counters=Counters(left=7, right=None, hours=3.0),
+    )
+    assert (await runner.read(lambda repos: repos.winches.get(10))).counters == Counters()
+    assert await runner.read(lambda repos: repos.winches.get(99)) is None
 
 
 @pytest.mark.asyncio
-async def test_list_for_squadron_returns_only_that_squadrons_winches(db_session):
-    db_session.add_all([
-        Winch(id=17, registration="AB 12 CD", squadron_id="123 VGS"),
-        Winch(id=22, registration="EF 34 GH", squadron_id="123 VGS"),
-        Winch(id=30, registration="IJ 56 KL", squadron_id="456 VGS"),
-    ])
-    await db_session.commit()
-    winches = WinchRepository(db_session)
+async def test_a_winch_with_a_field_missing_is_an_error(db, runner):
+    await db.document("winches/9").set({"registration": "AB 12 CD"})
 
-    assert await winches.list_for_squadron("123 VGS") == [
-        entities.Winch(id=17, registration="AB 12 CD", squadron_id="123 VGS"),
-        entities.Winch(id=22, registration="EF 34 GH", squadron_id="123 VGS"),
-    ]
-    assert await winches.list_for_squadron("EMPTY VGS") == []
+    with pytest.raises(ValidationError):
+        await runner.read(lambda repos: repos.winches.get(9))
+
+
+@pytest.mark.asyncio
+async def test_list_for_squadron_is_in_number_order_and_leaves_others_out(db, runner):
+    for winch_id, squadron_id in ((10, "123 VGS"), (9, "123 VGS"), (11, "456 VGS")):
+        await db.document(f"winches/{winch_id}").set({**W9, "squadron_id": squadron_id})
+
+    winches = await runner.read(lambda repos: repos.winches.list_for_squadron("123 VGS"))
+
+    assert [winch.id for winch in winches] == [9, 10]
+    assert winches[0].counters.left == 7
+    assert await runner.read(lambda repos: repos.winches.list_for_squadron("EMPTY VGS")) == []
+
+
+@pytest.mark.asyncio
+async def test_save_counters_changes_nothing_else(db, runner):
+    await db.document("winches/9").set({**W9, "added_later": 1})
+
+    await runner.run(lambda repos: repos.winches.save_counters(9, Counters(left=8, right=2, hours=4.5)))
+
+    assert (await db.document("winches/9").get()).to_dict() == {
+        **W9, "added_later": 1, "counters": {"left": 8, "right": 2, "hours": 4.5},
+    }

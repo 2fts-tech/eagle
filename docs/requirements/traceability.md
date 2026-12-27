@@ -10,9 +10,9 @@ tested.
 
 | Level | Requirement IDs | Main implementation evidence | Primary test level |
 |---|---|---|---|
-| System | FR-001–FR-006, FR-007, FR-013, FR-017, FR-020–FR-062, SR-001–SR-016, QR-005–QR-019 | `vikingwinch-frontend/src/pages/App.tsx`, `WinchOpsPage.tsx`, `WinchTab.tsx`; API routers under `backend/domain/`; `backend/main.py`; planned STARS, offline, admin, toolkit, repair, and trainee modules | End-to-end and system integration |
-| Integration | FR-008–FR-012, FR-018–FR-024, FR-027, FR-030–FR-035, FR-037–FR-062, SR-002–SR-016 | `backend/domain/*/router.py`, `service.py`, `repository.py`, `schema.py`; frontend API clients/providers; planned local queue/sync/admin/STARS services; `backend/conftest.py` | API/component integration |
-| Unit | FR-009, FR-018, FR-027, FR-029, FR-039–FR-040, FR-043–FR-044, FR-048–FR-053, FR-058–FR-065, SR-001, SR-004, SR-010–SR-012, QR-011–QR-014 | Pydantic validators, services, repositories, reducers/providers, mappers, qualification/permission helpers, offline queue/conflict/escalation helpers, aircraft-log estimate helpers, export helpers | Unit/property tests |
+| System | FR-001–FR-006, FR-007, FR-013, FR-017, FR-020–FR-036, FR-038, FR-041–FR-062, SR-001–SR-009, SR-012–SR-016, QR-005–QR-012, QR-014–QR-019 | `vikingwinch-frontend/src/pages/App.tsx`, `WinchOpsPage.tsx`, `WinchTab.tsx`; API routers under `backend/domain/`; `backend/main.py`; planned STARS, admin, toolkit, repair, and trainee modules | End-to-end and system integration |
+| Integration | FR-008–FR-012, FR-018–FR-024, FR-027, FR-030–FR-035, FR-038, FR-041–FR-062, SR-002–SR-009, SR-012–SR-016 | `backend/domain/*/router.py`, `service.py`, `repository.py`, `schema.py`; frontend API clients/providers; planned admin/STARS services; `backend/firestore.rules`; `backend/conftest.py`; `backend/tests/` | API/component integration |
+| Unit | FR-009, FR-018, FR-027, FR-029, FR-043–FR-044, FR-048–FR-053, FR-058–FR-062, SR-001, SR-004, SR-012, QR-011, QR-012, QR-014 | Pydantic validators, services, repositories, reducers/providers, mappers, qualification/permission helpers, export helpers | Unit/property tests |
 | Operational/CI | QR-002, QR-003, QR-010, QR-015, QR-017–QR-019, CR-001–CR-008 | `.github/workflows/backend-ci.yml`, `.github/workflows/frontend-ci.yml`, branch protection, `backend/pyproject.toml`, frontend `package.json` | Pipeline/review/build checks |
 
 ## Functional test basis
@@ -29,10 +29,9 @@ tested.
 | Remarks/repairs | no previous launch; empty text; normal remark; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
 | Finish day | no DI hours; equal stop/DI hours; lower stop hours; decimal stop hours; valid stop; second finish; launch after finish | Boundary values, state transition |
 | Retrieval/export | day boundary timestamps; no records; multiple sign-ons; different cable-check/finish operators; burns; remarks and repairs; more than 15 launches | Boundary/date testing, data mapping, oracle comparison |
-| Offline/synchronization | initial cache; offline launch/day log; shared-device operator switch; reconnect; duplicate upload; partial failure; server-wins conflict; end-of-day notification; one-month admin escalation; logout/device loss; aircraft-log estimate | State transition, fault injection, property-based/idempotency testing, notification/oracle testing |
 | Administration | role/resource/action matrix; valid CRUD; invalid role; audit fields; historical record correction; concurrent admin/operator changes | Decision table, authorization testing, audit/oracle comparison |
 | STARS qualification | green/amber/blue/red/nil states; qualification refresh; solo DI; trainee sign-on; launch; stale/cache/API failure | State transition, decision table, fault injection, authorization |
-| Toolkit checks | after sign-on; after repair; duplicate sign-off; pending check; export; offline queue | State transition, idempotency, integration/export oracle |
+| Toolkit checks | after sign-on; after repair; duplicate sign-off; pending check; export | State transition, idempotency, integration/export oracle |
 | Repair authorization | pending task; authorized approval/rejection; unauthorized API; multiple supervisors; unresolved approval at finish | Role decision table, negative authorization, audit verification |
 | Trainee privacy/progression | anonymous create; multiple entries; named identity absent; role access; update audit | Equivalence partitioning, privacy/security review, authorization |
 | Role-restricted sign-on | operator, instructor, examiner, trainee, mixed-role principals; UI and direct API paths | Decision table, negative testing, pairwise role combinations |
@@ -59,9 +58,8 @@ success-shaped state update.
 
 Use test identities and synthetic service numbers only. Verify token
 validation, squadron isolation, resource-level authorization, invite-only
-sign-up, documentation exposure, CORS behaviour, offline
-storage/synchronization protection, role-based administration, audit
-integrity, and that logs/errors do not contain bearer tokens or complete
+sign-up, documentation exposure, CORS behaviour, browser access to the
+database, role-based administration, audit integrity, and that logs/errors do not contain bearer tokens or complete
 claims. The product baseline is UK GDPR and applicable MOD JSP controls.
 
 ### Usability and accessibility
@@ -93,23 +91,21 @@ address or discuss in the portfolio:
 - no single requirements-to-test matrix was previously committed;
 - performance targets and representative load measurements are not stated in
   the application;
-- concurrency and launch-number uniqueness need explicit stress coverage;
+- `backend/tests/test_clashes.py` covers launches and steps taken at the same moment
+  (SR-004). CI runs it on the Firestore emulator only. It passed on a real database
+  on 2026-12-27, and has to be repeated there by hand;
+- remarks and repairs (FR-025–FR-028) are not saved until #156;
 - end-to-end browser and accessibility evidence is not equivalent to unit
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
   should show a successful run rather than only citing the YAML definition.
 - the app cannot choose a trainee (FR-014) or add a repair (FR-026, FR-027)
   until people can be entered by service number, although the API accepts and
-  tests both;
-- offline-first storage, synchronization, conflict recovery, shared-device
-  isolation, and administrative role workflows are target features not yet
-  evidenced by the current implementation;
+  tests the trainee;
+- shared-device isolation and administrative role workflows are target features
+  not yet evidenced by the current implementation;
 - the exact applicable MOD JSP documents and compliance ownership still need
-  to be named by the responsible defence authority;
-- aircraft-log estimation needs its source interface, matching rules, and
-  confidence calculation to be specified;
-- notification channels and retry/escalation delivery guarantees need to be
-  implemented and tested.
+  to be named by the responsible defence authority.
 
 ## Traceability rule
 

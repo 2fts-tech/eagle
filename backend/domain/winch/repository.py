@@ -1,22 +1,29 @@
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from domain.winch import model
-from domain.winch.entities import Winch
+from google.cloud.firestore import AsyncClient, AsyncTransaction, FieldFilter
+
+from database.documents import from_document, to_document
+from domain.winch.entities import Counters, Winch
 
 
 class WinchRepository:
-    def __init__(self, session: AsyncSession):
-        self._session = session
+    def __init__(self, client: AsyncClient, tx: AsyncTransaction):
+        self._client = client
+        self._tx = tx
 
     async def get(self, winch_id: int) -> Winch | None:
-        row = await self._session.get(model.Winch, winch_id)
-        return row and row.to_entity(Winch)
-
-    async def lock(self, winch_id: int) -> Winch | None:
-        """Like get, but holds the row until the transaction ends. Others locking it wait."""
-        row = await self._session.get(model.Winch, winch_id, with_for_update=True)
-        return row and row.to_entity(Winch)
+        snapshot = await self._client.document("winches", str(winch_id)).get(transaction=self._tx)
+        return from_document(Winch, snapshot.to_dict(), id=winch_id) if snapshot.exists else None
 
     async def list_for_squadron(self, squadron_id: str) -> list[Winch]:
-        rows = await self._session.scalars(select(model.Winch).where(model.Winch.squadron_id == squadron_id))
-        return [row.to_entity(Winch) for row in rows]
+        found = self._client.collection("winches").where(filter=FieldFilter("squadron_id", "==", squadron_id))
+        winches = [
+            from_document(Winch, snapshot.to_dict(), id=snapshot.id)
+            async for snapshot in found.stream(transaction=self._tx)
+        ]
+        # Firestore sorts IDs as text, which puts 10 before 9.
+        return sorted(winches, key=lambda winch: winch.id)
+
+    async def add(self, winch: Winch) -> None:
+        self._tx.create(self._client.document("winches", str(winch.id)), to_document(winch, "id"))
+
+    async def save_counters(self, winch_id: int, counters: Counters) -> None:
+        self._tx.update(self._client.document("winches", str(winch_id)), {"counters": to_document(counters)})

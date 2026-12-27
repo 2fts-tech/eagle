@@ -3,7 +3,8 @@
 # allowed_imports are part of the design. There are no other exceptions: move
 # the code to the right layer instead of adding one.
 #
-# auth.py and main.py are single files, not packages, so this cannot check them.
+# auth.py, main.py and dependencies.py are single files, not packages, so this cannot check them.
+# Ruff checks who uses Google's library, in every file. See pyproject.toml.
 
 [importlinter]
 root_packages =
@@ -30,10 +31,8 @@ source_modules =
 forbidden_modules =
     domain.*.service
     domain.*.repository
-    domain.*.model
     domain.repositories
     database
-    sqlalchemy
 allowed_imports =
     domain.day_log.router -> domain.day_log.service
     domain.home.router -> domain.home.service
@@ -42,23 +41,21 @@ allowed_imports =
     domain.winch.router -> domain.winch.service
 
 [importlinter:contract:services]
-name = Services know nothing of FastAPI or SQLAlchemy
+name = Services know nothing of FastAPI
 type = forbidden
 allow_indirect_imports = True
 source_modules =
     domain.*.service
     domain.*.entities
-    domain.operator.identity
+    domain.user.identity
     core
 forbidden_modules =
     domain.*.router
-    domain.*.model
     fastapi
     starlette
-    sqlalchemy
 
 [importlinter:contract:repositories]
-name = Repositories use only their own model
+name = Repositories know nothing of services or each other
 type = forbidden
 allow_indirect_imports = True
 source_modules =
@@ -67,14 +64,7 @@ forbidden_modules =
     domain.*.router
     domain.*.service
     domain.*.repository
-    domain.*.model
     domain.*.schema
     domain.repositories
     fastapi
     starlette
-allowed_imports =
-    domain.day_log.repository -> domain.day_log.model
-    domain.launch.repository -> domain.launch.model
-    domain.operator.repository -> domain.operator.model
-    domain.squadron.repository -> domain.squadron.model
-    domain.winch.repository -> domain.winch.model

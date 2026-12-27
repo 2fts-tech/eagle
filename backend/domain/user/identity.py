@@ -7,16 +7,17 @@ from urllib.parse import quote
 import httpx
 
 from core.errors import Forbidden, ServiceUnavailable
+from database.documents import is_usable_id
 
 
 @dataclass(frozen=True)
-class ClerkOperator:
+class ClerkProfile:
     service_no: str
     name: str
     squadron_id: str
 
 
-async def fetch_clerk_operator(subject: str) -> ClerkOperator:
+async def fetch_clerk_profile(subject: str) -> ClerkProfile:
     secret_key = os.getenv("CLERK_SECRET_KEY")
     if not secret_key:
         raise ServiceUnavailable("Clerk provisioning is not configured")
@@ -53,6 +54,6 @@ async def fetch_clerk_operator(subject: str) -> ClerkOperator:
         if isinstance(part, str) and part.strip()
     ]
     name = " ".join(name_parts)
-    if not service_no or not squadron_id or not name:
+    if not is_usable_id(service_no) or not squadron_id or not name:
         raise Forbidden("Clerk profile is missing first name, last name, operator, or squadron data")
-    return ClerkOperator(service_no=service_no, name=name, squadron_id=squadron_id)
+    return ClerkProfile(service_no=service_no, name=name, squadron_id=squadron_id)

@@ -1,24 +1,25 @@
 from collections.abc import Callable
-from datetime import datetime, time, timedelta
+from dataclasses import replace
+from datetime import datetime
 
 from core.clock import utc_now
 from core.errors import Conflict, RuleViolation
 from core.principal import Principal
-from database.transaction import TransactionRunner
+from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
-from domain.day_log.entities import DayProgress, NewDayLog
+from domain.day_log.entities import Day, DayProgress, Finish, Inspection, SignOn, Step
 from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
-from domain.launch.entities import NewLaunch
 from domain.repositories import Repos
-from domain.winch.entities import Winch
+from domain.winch.entities import Counters, Winch
 from domain.winch.schema import Today
 from domain.winch.service import WinchService
 
 
 class DayLogService:
-    """The steps of a winch's day. Each locks the winch first, so two people cannot take the same step at once.
+    """The steps of a winch's day. Each reads the day in the same transaction as it saves, so two
+    people cannot take the same step at once.
 
-    Each saves in one transaction and reads the day back in a second, because the first saves last.
+    Each then reads the day back in a second transaction, because a transaction cannot read what it saved.
     """
 
     def __init__(self, tx: TransactionRunner[Repos], winches: WinchService, now: Callable[[], datetime] = utc_now):
@@ -47,89 +48,75 @@ class DayLogService:
     async def _sign_inspection(
         self, repos: Repos, principal: Principal, winch_id: int, payload: InspectionCreate
     ) -> None:
-        winch, now, progress = await self._lock_day(repos, principal, winch_id)
-        if progress.inspection:
+        winch, now, day = await self._read_day(repos, principal, winch_id)
+        if day:
             raise Conflict("The inspection has already been signed today.")
-        corrected = [
-            (drum, number)
-            for drum, number in (("left", payload.left), ("right", payload.right))
-            if number != await repos.launches.last_number_before(winch.id, drum, now.date())
-        ]
 
-        await self._save(repos, principal, winch, now, "di", hours=payload.hours)
-        # Dated just before today, so it counts as brought forward and not as one of today's launches.
-        last_night = datetime.combine(now.date(), time.min) - timedelta(seconds=1)
-        for drum, number in corrected:
-            await repos.launches.add(NewLaunch(
-                launch_number=number,
-                squadron_id=winch.squadron_id,
-                winch_id=winch.id,
-                drum=drum,
-                timestamp=last_night,
-                operator_sn=principal.operator_sn,
-                remarks=["corrected brought forward"],
-            ))
+        corrected = {
+            drum: number
+            for drum, number in (("left", payload.left), ("right", payload.right))
+            if number != getattr(winch.counters, drum)
+        }
+        await repos.days.create(Day(
+            winch_id=winch.id,
+            date=now.date(),
+            squadron_id=winch.squadron_id,
+            brought_forward=Counters(left=payload.left, right=payload.right, hours=winch.counters.hours),
+            inspection=Inspection(
+                service_no=principal.operator_sn, timestamp=now, hours=payload.hours, corrected=corrected,
+            ),
+            sign_ons=[],
+            launches=[],
+        ))
+        await repos.winches.save_counters(
+            winch.id, Counters(left=payload.left, right=payload.right, hours=payload.hours)
+        )
 
     async def _sign_on(self, repos: Repos, principal: Principal, winch_id: int, payload: SignOnCreate) -> None:
-        winch, now, progress = await self._lock_day(repos, principal, winch_id)
-        self._require_under_way(progress)
-        trainee_sn = payload.trainee_sn
-        if trainee_sn is not None:
-            trainee = await repos.operators.get(trainee_sn)
+        winch, now, day = await self._read_day(repos, principal, winch_id)
+        self._require_under_way(day)
+        if payload.trainee_sn is not None:
+            trainee = await repos.users.get(payload.trainee_sn)
             if (
                 trainee is None
                 or trainee.squadron_id != winch.squadron_id
                 or trainee.service_no == principal.operator_sn
             ):
                 raise RuleViolation("The trainee must be another operator in this winch's squadron.")
-            trainee_sn = trainee.service_no
-        await self._save(repos, principal, winch, now, "sign_on", trainee=trainee_sn)
+        await repos.days.add_sign_on(winch.id, now.date(), SignOn(
+            service_no=principal.operator_sn, timestamp=now, trainee=payload.trainee_sn,
+        ))
 
     async def _sign_cable_check(self, repos: Repos, principal: Principal, winch_id: int) -> None:
-        winch, now, progress = await self._lock_day(repos, principal, winch_id)
-        self._require_under_way(progress)
-        if progress.cable_check:
+        winch, now, day = await self._read_day(repos, principal, winch_id)
+        if self._require_under_way(day).cable_check:
             raise Conflict("The cable check has already been signed today.")
-        await self._save(repos, principal, winch, now, "cable_check")
+        await repos.days.save_cable_check(winch.id, now.date(), Step(
+            service_no=principal.operator_sn, timestamp=now,
+        ))
 
     async def _finish(self, repos: Repos, principal: Principal, winch_id: int, payload: FinishCreate) -> None:
-        winch, now, progress = await self._lock_day(repos, principal, winch_id)
-        self._require_under_way(progress)
-        inspected = progress.inspection.hours or 0.0
+        winch, now, day = await self._read_day(repos, principal, winch_id)
+        inspected = self._require_under_way(day).inspection.hours
         if payload.hours <= inspected:
             shown = str(inspected).removesuffix(".0")
             raise RuleViolation(f"Finish hours must be greater than the inspection's {shown}.")
-        await self._save(repos, principal, winch, now, "finish_day", hours=payload.hours)
+        await repos.days.save_finish(winch.id, now.date(), Finish(
+            service_no=principal.operator_sn, timestamp=now, hours=payload.hours,
+        ))
+        await repos.winches.save_counters(winch.id, replace(winch.counters, hours=payload.hours))
 
-    async def _lock_day(
+    async def _read_day(
         self, repos: Repos, principal: Principal, winch_id: int
-    ) -> tuple[Winch, datetime, DayProgress]:
-        winch = await self._authz.lock_winch(repos, principal, winch_id)
+    ) -> tuple[Winch, datetime, Day | None]:
+        winch = await self._authz.winch(repos, principal, winch_id)
         now = self._now()
-        return winch, now, DayProgress(await repos.day_logs.list_for_day(winch.id, now.date()))
+        return winch, now, await repos.days.get(winch.id, now.date())
 
-    def _require_under_way(self, progress: DayProgress) -> None:
+    def _require_under_way(self, day: Day | None) -> DayProgress:
+        progress = DayProgress(day)
         if not progress.inspection:
             raise Conflict("Today's inspection has not been signed yet.")
         if progress.finish:
             raise Conflict("The day has already been finished.")
-
-    async def _save(
-        self,
-        repos: Repos,
-        principal: Principal,
-        winch: Winch,
-        now: datetime,
-        log_type: str,
-        trainee: str | None = None,
-        hours: float | None = None,
-    ) -> None:
-        await repos.day_logs.add(NewDayLog(
-            squadron_id=winch.squadron_id,
-            winch_id=winch.id,
-            type=log_type,
-            timestamp=now,
-            operator_sn=principal.operator_sn,
-            trainee=trainee,
-            hours=hours,
-        ))
+        return progress

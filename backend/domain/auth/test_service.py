@@ -1,11 +1,13 @@
 """Who may use a winch, act as an operator, record launches and reset. No database needed."""
+from datetime import datetime, timezone
+
 import pytest
 
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
 from domain.auth.service import AuthorizationService
-from domain.day_log.entities import DayLog
-from domain.operator.entities import Operator
+from domain.day_log.entities import SignOn
+from domain.user.entities import User
 from domain.winch.entities import Winch
 
 SQN_A, SQN_B = "A VGS", "B VGS"
@@ -22,17 +24,17 @@ def caller(operator_sn: str | None = "OP-A", squadron_id: str = SQN_A, **extra) 
     return Principal(subject="user", squadron_id=squadron_id, operator_sn=operator_sn, **extra)
 
 
-def operator(service_no: str = "OP-A", squadron_id: str = SQN_A) -> Operator:
-    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id, qualification_level="operator")
+def user(service_no: str = "OP-A", squadron_id: str = SQN_A) -> User:
+    return User(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
-def sign_on(operator_sn: str = "OP-A", trainee: str | None = None) -> DayLog:
-    return DayLog(id=1, squadron_id=SQN_A, winch_id=1, type="sign_on", timestamp=None,
-                  operator_sn=operator_sn, trainee=trainee, hours=None)
+def sign_on(operator_sn: str = "OP-A", trainee: str | None = None) -> SignOn:
+    return SignOn(timestamp=datetime(2026, 6, 6, 9, tzinfo=timezone.utc),
+                  service_no=operator_sn, trainee=trainee)
 
 
-def saved_operators(repos, *operators: Operator) -> None:
-    repos.operators.get.side_effect = lambda sn: {o.service_no: o for o in operators}.get(sn)
+def saved_users(repos, *users: User) -> None:
+    repos.users.get.side_effect = lambda sn: {o.service_no: o for o in users}.get(sn)
 
 
 async def assert_refused(call, error: type[Exception], message: str) -> None:
@@ -44,33 +46,28 @@ async def assert_refused(call, error: type[Exception], message: str) -> None:
 # --- Winches ---
 
 
-@pytest.fixture(params=["winch", "lock_winch"])
-def use_winch(request, repos):
-    """Both methods make the same checks. Only the way they read the winch differs."""
-    read, other = repos.winches.get, repos.winches.lock
-    if request.param == "lock_winch":
-        read, other = other, read
-    read.side_effect = lambda winch_id: {WINCH.id: WINCH}.get(winch_id)
-    yield lambda principal, winch_id=1: getattr(authz, request.param)(repos, principal, winch_id)
-    other.assert_not_awaited()
+@pytest.fixture
+def use_winch(repos):
+    repos.winches.get.side_effect = {WINCH.id: WINCH}.get
+    return lambda principal, winch_id=1: authz.winch(repos, principal, winch_id)
 
 
 @pytest.mark.asyncio
 async def test_an_operator_may_use_a_winch_in_their_squadron(repos, use_winch):
-    saved_operators(repos, operator())
+    saved_users(repos, user())
 
     assert await use_winch(caller()) == WINCH
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("principal", "saved"), [
-    pytest.param(caller("GHOST"), operator(), id="caller-has-no-operator"),
-    pytest.param(caller(None), operator(), id="caller-has-no-number"),
-    pytest.param(caller(), operator(squadron_id=SQN_B), id="operator-in-other-squadron"),
-    pytest.param(caller(squadron_id=SQN_B), operator(), id="signed-in-to-other-squadron"),
+    pytest.param(caller("GHOST"), user(), id="caller-has-no-operator"),
+    pytest.param(caller(None), user(), id="caller-has-no-number"),
+    pytest.param(caller(), user(squadron_id=SQN_B), id="operator-in-other-squadron"),
+    pytest.param(caller(squadron_id=SQN_B), user(), id="signed-in-to-other-squadron"),
 ])
 async def test_a_winch_is_refused(principal, saved, repos, use_winch):
-    saved_operators(repos, saved)
+    saved_users(repos, saved)
 
     await assert_refused(use_winch(principal), Forbidden, WINCH_REFUSED)
 
@@ -80,7 +77,7 @@ async def test_a_winch_is_refused(principal, saved, repos, use_winch):
 async def test_a_missing_winch_is_reported_before_any_other_check(principal, repos, use_winch):
     await assert_refused(use_winch(principal, 99), NotFound, "Winch not found")
 
-    repos.operators.get.assert_not_awaited()
+    repos.users.get.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -93,9 +90,9 @@ async def test_bypass_skips_the_winch_checks(repos, use_winch):
 
 @pytest.mark.asyncio
 async def test_a_caller_may_act_as_themselves(repos):
-    saved_operators(repos, operator())
+    saved_users(repos, user())
 
-    assert await authz.operator(repos, caller(), "OP-A") == operator()
+    assert await authz.user(repos, caller(), "OP-A") == user()
 
 
 @pytest.mark.asyncio
@@ -105,25 +102,25 @@ async def test_a_caller_may_act_as_themselves(repos):
     pytest.param("OP-B", Forbidden, NOT_THE_CALLER, id="not-the-caller-before-outside-squadron"),
 ])
 async def test_a_caller_may_not_act_as_someone_else(operator_sn, error, message, repos):
-    saved_operators(repos, operator(), operator("OP-A2"), operator("OP-B", SQN_B))
+    saved_users(repos, user(), user("OP-A2"), user("OP-B", SQN_B))
 
-    await assert_refused(authz.operator(repos, caller(), operator_sn), error, message)
+    await assert_refused(authz.user(repos, caller(), operator_sn), error, message)
 
 
 @pytest.mark.asyncio
 async def test_a_caller_whose_operator_changed_squadron_is_refused(repos):
-    saved_operators(repos, operator(squadron_id=SQN_B))
+    saved_users(repos, user(squadron_id=SQN_B))
 
-    await assert_refused(authz.operator(repos, caller(), "OP-A"), Forbidden, OUTSIDE_SQUADRON)
+    await assert_refused(authz.user(repos, caller(), "OP-A"), Forbidden, OUTSIDE_SQUADRON)
 
 
 @pytest.mark.asyncio
 async def test_bypass_may_act_as_any_operator_that_exists(repos):
-    saved_operators(repos, operator("OP-B", SQN_B))
+    saved_users(repos, user("OP-B", SQN_B))
     bypass = caller(bypass_authorization=True)
 
-    assert await authz.operator(repos, bypass, "OP-B") == operator("OP-B", SQN_B)
-    await assert_refused(authz.operator(repos, bypass, "GHOST"), NotFound, "Operator not found")
+    assert await authz.user(repos, bypass, "OP-B") == user("OP-B", SQN_B)
+    await assert_refused(authz.user(repos, bypass, "GHOST"), NotFound, "Operator not found")
 
 
 # --- Launch operators ---
@@ -137,9 +134,9 @@ async def test_bypass_may_act_as_any_operator_that_exists(repos):
     pytest.param(sign_on("OP-A", trainee="TRN"), "TRN", id="their-trainee"),
 ])
 async def test_launches_may_be_recorded_under(latest, operator_sn, repos):
-    saved_operators(repos, operator(), operator("TRN"))
+    saved_users(repos, user(), user("TRN"))
 
-    assert await authz.launch_operator(repos, caller(), operator_sn, latest) == operator(operator_sn)
+    assert await authz.launch_operator(repos, caller(), operator_sn, latest) == user(operator_sn)
 
 
 @pytest.mark.asyncio
@@ -155,21 +152,21 @@ async def test_launches_may_be_recorded_under(latest, operator_sn, repos):
     pytest.param(sign_on("OP-A", trainee="TRN-B"), "TRN-B", Forbidden, OUTSIDE_SQUADRON, id="trainee-elsewhere"),
 ])
 async def test_launches_may_not_be_recorded_under(latest, operator_sn, error, message, repos):
-    saved_operators(repos, operator(), operator("TRN"), operator("TRN-B", SQN_B))
+    saved_users(repos, user(), user("TRN"), user("TRN-B", SQN_B))
 
     await assert_refused(authz.launch_operator(repos, caller(), operator_sn, latest), error, message)
 
 
 @pytest.mark.asyncio
 async def test_recording_under_your_own_number_still_checks_your_squadron(repos):
-    saved_operators(repos, operator(squadron_id=SQN_B))
+    saved_users(repos, user(squadron_id=SQN_B))
 
     await assert_refused(authz.launch_operator(repos, caller(), "OP-A", None), Forbidden, OUTSIDE_SQUADRON)
 
 
 @pytest.mark.asyncio
 async def test_bypass_ignores_who_signed_on(repos):
-    saved_operators(repos, operator("OP-B", SQN_B))
+    saved_users(repos, user("OP-B", SQN_B))
 
     assert await authz.launch_operator(repos, caller(bypass_authorization=True), "OP-B", sign_on("OP-A2"))
 

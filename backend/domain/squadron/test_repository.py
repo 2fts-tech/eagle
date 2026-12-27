@@ -1,25 +1,11 @@
 import pytest
-from domain.squadron.repository import SquadronRepository
-from domain.squadron.model import Squadron
-
 
 
 @pytest.mark.asyncio
-async def test_get_squadron_from_sn_hit(db_session):
-    # Arrange: Seed test database
-    mock_squadron = Squadron(
-        id="123 VGS"
-    )
-    db_session.add(mock_squadron)
-    await db_session.commit()
-    # Act
-    result = await SquadronRepository(db_session).exists("123 VGS")
-    # Assert
-    assert result
+async def test_a_squadron_exists_only_under_its_exact_id(db, runner):
+    await db.document("squadrons/123vgs").set({})
 
+    async def found(repos):
+        return [await repos.squadrons.exists(squadron_id) for squadron_id in ("123vgs", "123VGS", "", "123vgs/days/x")]
 
-
-@pytest.mark.asyncio
-async def test_get_squadron_from_sn_miss(db_session):
-    result = await SquadronRepository(db_session).exists("123 VGS")
-    assert not result
+    assert await runner.read(found) == [True, False, False, False]

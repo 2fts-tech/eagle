@@ -2,6 +2,12 @@
 
 Supersedes [ADR 0001](0001-transaction-ownership.md).
 
+> **Partly replaced by [ADR 0004](0004-firestore.md).** Services still own
+> transactions, only the runner commits, and the function may still run more than
+> once. Firestore has no sessions, `flush()` or row locks, so the parts about those,
+> MySQL and SQLite describe the code as it was. Remarks and repairs are not saved
+> until #156.
+
 ## Context
 
 ADR 0001 had routers open and commit the transaction. That left business

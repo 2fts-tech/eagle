@@ -2,17 +2,15 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class Operator:
+class User:
     service_no: str
     name: str
     squadron_id: str
-    qualification_level: str
 
 
 @dataclass(frozen=True)
-class NewOperator:
+class NewUser:
     service_no: str
     auth_subject: str
     name: str
     squadron_id: str
-    qualification_level: str

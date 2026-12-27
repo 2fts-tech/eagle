@@ -2,7 +2,7 @@
 
 Each rule breaks one condition and checks the status, the message and that
 nothing was saved. The rules come from the #142 test campaign. They go through
-the API and look only at responses and rows, so they hold however the code
+the API and look only at responses and records, so they hold however the code
 behind the endpoints is arranged.
 
 World: winch 1 belongs to squadron A. OP-A and OP-A2 are in A, OP-B is in B.
@@ -13,20 +13,15 @@ from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
 
 from auth import Principal, get_current_principal
-from domain.day_log.model import Day_Log
-from domain.launch.model import Launch
-from domain.operator.model import Operator
-from domain.squadron.model import Squadron
-from domain.winch.model import Winch
+from conftest import count_launches, save_counters, save_in_day, save_world
 from main import app
 
 SQN_A = "A VGS"
 SQN_B = "B VGS"
 WINCH = 1
-LAUNCH_ID = 10
+LAUNCH_ID = "launch-10"
 
 WINCH_NOT_FOUND = "Winch not found"
 WINCH_REFUSED = "Operator is not authorized for this winch"
@@ -50,24 +45,15 @@ LAUNCH = {"drum": "left", "driver_sn": "OP-A"}
 
 
 @pytest_asyncio.fixture
-async def world(db_session):
+async def world(db):
     now = datetime.now(timezone.utc)
-    db_session.add_all([Squadron(id=SQN_A), Squadron(id=SQN_B), Winch(id=WINCH, registration="W1", squadron_id=SQN_A)])
-    db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=sqn, qualification_level="operator")
-        for sn, sqn in [("OP-A", SQN_A), ("OP-A2", SQN_A), ("OP-B", SQN_B)]
-    ])
+    await save_world(db, {WINCH: SQN_A}, {"OP-A": SQN_A, "OP-A2": SQN_A, "OP-B": SQN_B})
     # Today's inspection and cable check, so requests get as far as the permission checks.
-    db_session.add_all([
-        Day_Log(squadron_id=SQN_A, winch_id=WINCH, type=kind, timestamp=now, operator_sn="OP-A")
-        for kind in ("di", "cable_check")
-    ])
-    db_session.add(Launch(
-        launch_id=LAUNCH_ID, squadron_id=SQN_A, winch_id=WINCH, drum="left", launch_number=1,
-        timestamp=now, operator_sn="OP-A",
-    ))
-    await db_session.commit()
-    return db_session
+    for kind in ("inspection", "cable_check"):
+        await save_in_day(db, now, WINCH, SQN_A, **{kind: {}})
+    await save_in_day(db, now, WINCH, SQN_A, launch={"id": LAUNCH_ID, "number": 1})
+    await save_counters(db, WINCH, left=1)
+    return db
 
 
 def _sign_in(operator_sn: str, squadron_id: str) -> None:
@@ -80,10 +66,6 @@ async def _request(method: str, path: str, **kwargs):
         return await ac.request(method, path, **kwargs)
 
 
-async def _launch_count(db_session) -> int:
-    return await db_session.scalar(select(func.count()).select_from(Launch))
-
-
 @pytest.mark.asyncio
 async def test_permitted_caller_is_recorded(world):
     _sign_in(*ALLOWED)
@@ -91,7 +73,7 @@ async def test_permitted_caller_is_recorded(world):
     response = await _request("POST", f"/winches/{WINCH}/launches", json=LAUNCH)
 
     assert response.status_code == 201, response.text
-    assert await _launch_count(world) == 2
+    assert await count_launches(world) == 2
 
 
 @pytest.mark.asyncio
@@ -102,7 +84,7 @@ async def test_launch_is_refused(caller, winch, driver, status, detail, world):
     response = await _request("POST", f"/winches/{winch}/launches", json={**LAUNCH, "driver_sn": driver})
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
-    assert await _launch_count(world) == 1
+    assert await count_launches(world) == 1
 
 
 @pytest.mark.asyncio
@@ -112,7 +94,7 @@ async def test_permitted_caller_can_delete(world):
     response = await _request("DELETE", f"/winches/{WINCH}/launches/{LAUNCH_ID}")
 
     assert response.status_code == 204
-    assert await _launch_count(world) == 0
+    assert await count_launches(world) == 0
 
 
 @pytest.mark.asyncio
@@ -128,4 +110,4 @@ async def test_delete_is_refused(caller, winch, status, detail, world):
     response = await _request("DELETE", f"/winches/{winch}/launches/{LAUNCH_ID}")
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
-    assert await _launch_count(world) == 1
+    assert await count_launches(world) == 1

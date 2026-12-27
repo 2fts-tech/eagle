@@ -3,7 +3,8 @@
 `POST /winches/{winch_id}/launches` is the write that relies most on its transaction. It has to
 number launches in order when several arrive at once, and refuse one that
 arrives while the day is being finished. The rules it follows are in
-[ADR 0003](../adr/0003-service-owned-transactions.md).
+[ADR 0003](../adr/0003-service-owned-transactions.md) and
+[ADR 0004](../adr/0004-firestore.md).
 
 ```mermaid
 sequenceDiagram
@@ -12,53 +13,65 @@ sequenceDiagram
     participant Service as LaunchService
     participant Runner as TransactionRunner
     participant Repos as Repositories
-    participant DB as MySQL
+    participant DB as Firestore
 
     Client ->> Router: POST /winches/{winch_id}/launches
     Note over Router: Sign-in has already finished, in its own transaction
     Router ->> Service: create_launch(principal, winch_id, payload)
+    Service ->> Service: make the launch ID
     Service ->> Runner: run(function)
-    Runner ->> DB: BEGIN, on a new session
-    Runner ->> Service: call the function with the repositories
 
-    Service ->> Repos: winches.lock
-    Repos ->> DB: SELECT winch FOR UPDATE
-    Note over DB: Waits for any other change to this winch's day
-    DB -->> Service: winch
-    Service ->> Service: read the clock
+    loop until the save goes through, for up to 8 seconds
+        Runner ->> DB: begin a transaction
+        Runner ->> Service: call the function with the repositories
 
-    Service ->> Repos: read today's logs, then check who is signed on, the driver, the finish and the cable check
-    Repos ->> DB: SELECT
-    DB -->> Service: results
+        Service ->> Repos: winches.get, then check the caller
+        Repos ->> DB: read the winch and the caller
+        DB -->> Service: the winch, with its counters
+        Service ->> Service: read the clock
+        Service ->> Repos: days.get
+        Repos ->> DB: read the day
+        DB -->> Service: the day, with its steps and launches
+        Service ->> Service: check who is signed on, the driver, the finish and the cable check
 
-    alt a check fails
-        Service -->> Runner: raise a domain error
-        Runner ->> DB: ROLLBACK
-        Runner -->> Router: the error
-        Router -->> Client: 400, 403 or 404, set by the handler in main.py
-    else every check passes
-        opt not a burn
-            Service ->> Repos: launches.last_number
-            Repos ->> DB: SELECT newest numbered launch
-            DB -->> Service: last number
+        alt a check fails
+            Service -->> Runner: raise a domain error
+            Runner ->> DB: roll back
+            Runner -->> Router: the error
+            Router -->> Client: 400, 403 or 404, set by the handler in main.py
+        else every check passes
+            Service ->> Repos: days.add_launch
+            opt not a burn
+                Service ->> Repos: winches.save_counters
+            end
+            Service -->> Runner: launch
+            Runner ->> DB: commit both changes
+            alt another change to the winch or the day got there first
+                DB -->> Runner: refused
+                Note over Runner: Waits a random moment, then goes round again
+            else no clash
+                DB -->> Runner: saved
+                Runner -->> Router: launch
+                Router -->> Client: 201 Created
+            end
         end
-        Service ->> Repos: launches.add
-        Repos ->> DB: INSERT
-        DB -->> Service: new ID
-        Service -->> Runner: launch
-        Runner ->> DB: COMMIT, which releases the lock
-        Runner -->> Router: launch
-        Router -->> Client: 201 Created
     end
 ```
 
+If the 8 seconds run out, or Firestore cannot be reached, the client gets 503 with
+`Retry-After: 5`.
+
 ## What to notice
 
-- **The lock comes first.** Launches for one winch are recorded one at a time, so
-  two can never take the same number and no retry is needed.
-- **A finish cannot slip in between.** Every change to a winch's day takes the
-  same lock, so a launch waits for a finish, an undo or another launch, and they
-  wait for it. No other lock is needed.
-- **The new session matters.** On a session that had already read something, the
-  launch would wait for the finish and still not see it.
-- **A burn has no number,** so it skips that lookup.
+- **Nothing is locked by the app.** Two launches can both read number 411 as the last
+  one. Only one of them can save 412. The other runs again, reads 412 and takes 413.
+- **A finish cannot slip in between.** It changes the winch and the day, and a launch
+  reads both. If a finish is saved first, the launch runs again, sees it and is refused.
+- **Every read comes before the first write.** Firestore requires that, and it is why
+  the counter is kept on the winch instead of being worked out from past launches.
+- **The function can run several times,** so it changes nothing outside itself. The
+  launch ID is made before the first run. If a save went through but its reply was lost,
+  the next run finds that ID in the day and returns the launch instead of adding another.
+- **The launch gets a time later than the day's last launch,** even if this copy of
+  the API has a slower clock.
+- **A burn has no number,** so it leaves the counter alone.

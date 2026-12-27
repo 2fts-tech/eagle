@@ -1,167 +1,163 @@
+from copy import deepcopy
 from dataclasses import asdict, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from google.api_core.exceptions import AlreadyExists
+from pydantic import ValidationError
 
-from domain.day_log.entities import DayLog, NewDayLog
-from domain.day_log.model import Day_Log
-from domain.day_log.repository import DayLogRepository
+from domain.day_log.entities import Day, Finish, Inspection, SignOn, Step
+from domain.launch.entities import Launch
+from domain.winch.entities import Counters
+
+DATE = date(2026, 6, 6)
+PATH = "winches/1/days/2026-06-06"
+NINE = datetime(2026, 6, 6, 9, 0, 0, tzinfo=timezone.utc)
+JUST_AFTER = NINE + timedelta(microseconds=1)
+
+INSPECTION = Inspection(service_no="OP-1", timestamp=NINE, hours=100.5, corrected={"left": 7})
+SIGN_ON = SignOn(service_no="OP-1", timestamp=NINE, trainee="OP-2")
+# Firestore does not keep the order of a map, so the IDs run the other way to the order they were saved in.
+FIRST = Launch(id="9b", number=8, drum="left", launched_at=NINE, operator_sn="OP-1")
+BURN = Launch(id="1.a", number=None, drum="right", launched_at=JUST_AFTER, operator_sn="OP-2")
+DAY = Day(
+    winch_id=1, date=DATE, squadron_id="123 VGS", brought_forward=Counters(left=7, right=None, hours=99.0),
+    inspection=INSPECTION, sign_ons=[SIGN_ON], launches=[FIRST, BURN],
+)
 
 
-def make_day_log(**overrides) -> Day_Log:
-    defaults = dict(
-        squadron_id="123 VGS",
-        winch_id=1,
-        type="sign_on",
-        timestamp=datetime.now(timezone.utc),
-        operator_sn="12345678",
-        trainee=None,
-        hours=100.5
-    )
-    return Day_Log(**{**defaults, **overrides})
+async def saved(db, path: str = PATH) -> dict | None:
+    return (await db.document(path).get()).to_dict()
 
 
-@pytest.mark.asyncio
-async def test_list_for_day_success(db_session):
-    # Arrange: Seed test database
-    mock_log_1 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 15, 0))
-    mock_log_2 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 16, 0))
-    mock_log_3 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 17, 0))
-    db_session.add_all([mock_log_1, mock_log_2, mock_log_3])
-    await db_session.commit()
+@pytest.fixture
+def create(db, runner):
+    async def create(day: Day = DAY) -> None:
+        await runner.run(lambda repos: repos.days.create(day))
 
-    # Act
-    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
-
-    # Assert
-    assert len(result) == 3
-    assert result[0].squadron_id == "123 VGS"
+    return create
 
 
 @pytest.mark.asyncio
-async def test_list_for_day_is_in_order_of_time_then_id(db_session):
-    early, late = datetime(2026, 6, 6, 9, 0, 0), datetime(2026, 6, 6, 10, 0, 0)
-    db_session.add_all([
-        make_day_log(id=1, winch_id=1, timestamp=late),
-        make_day_log(id=3, winch_id=1, timestamp=early),
-        make_day_log(id=2, winch_id=1, timestamp=early),
-    ])
-    await db_session.commit()
+async def test_a_day_is_saved_under_its_winch_and_read_back_the_same(db, runner, create):
+    await create()
 
-    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
-
-    assert [log.id for log in result] == [2, 3, 1]
-
-
-@pytest.mark.asyncio
-async def test_list_for_day_filters_out_other_dates(db_session):
-    today_log_1 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 15, 0))
-    today_log_2 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 12, 30, 0))
-    other_day_log = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 5, 18, 45, 0))
-    db_session.add_all([today_log_1, other_day_log, today_log_2])
-    await db_session.commit()
-
-    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
-
-    assert len(result) == 2
-    assert all(log.timestamp.date() == date(2026, 6, 6) for log in result)
-    assert {log.timestamp.hour for log in result} == {9, 12}
+    assert await saved(db) == {
+        "squadron_id": "123 VGS",
+        "brought_forward": {"left": 7, "right": None, "hours": 99.0},
+        "inspection": {"service_no": "OP-1", "timestamp": NINE, "hours": 100.5, "corrected": {"left": 7}},
+        "sign_ons": [{"service_no": "OP-1", "timestamp": NINE, "trainee": "OP-2"}],
+        "launches": {
+            "9b": {"number": 8, "drum": "left", "launched_at": NINE, "operator_sn": "OP-1"},
+            "1.a": {"number": None, "drum": "right", "launched_at": JUST_AFTER, "operator_sn": "OP-2"},
+        },
+    }
+    assert await runner.read(lambda repos: repos.days.get(1, DATE)) == DAY
 
 
 @pytest.mark.asyncio
-async def test_list_for_day_returns_empty_list_when_no_matches(db_session):
-    db_session.add_all(
-        [
-            make_day_log(winch_id=1, timestamp=datetime(2026, 6, 5, 9, 15, 0)),
-            make_day_log(winch_id=1, timestamp=datetime(2026, 6, 7, 9, 15, 0)),
-        ]
-    )
-    await db_session.commit()
+async def test_what_has_not_happened_is_not_saved(db, runner, create):
+    day = replace(DAY, inspection=replace(INSPECTION, corrected={}))
+    await create(day)
 
-    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
-
-    assert result == []
+    record = await saved(db)
+    assert set(record) == {"squadron_id", "brought_forward", "inspection", "sign_ons", "launches"}
+    assert set(record["inspection"]) == {"service_no", "timestamp", "hours"}
+    assert await runner.read(lambda repos: repos.days.get(1, DATE)) == day
 
 
 @pytest.mark.asyncio
-async def test_list_for_day_filters_out_other_winches(db_session):
-    winch_1_log_1 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 9, 15, 0))
-    winch_1_log_2 = make_day_log(winch_id=1, timestamp=datetime(2026, 6, 6, 10, 30, 0))
-    winch_2_log = make_day_log(winch_id=2, timestamp=datetime(2026, 6, 6, 9, 45, 0))
-    db_session.add_all([winch_1_log_1, winch_2_log, winch_1_log_2])
-    await db_session.commit()
+async def test_a_day_that_does_not_exist_is_nothing(db, runner, create):
+    await create()
 
-    result = await DayLogRepository(db_session).list_for_day(1, date(2026, 6, 6))
-
-    assert len(result) == 2
-    assert all(log.winch_id == 1 for log in result)
-    assert {log.timestamp.hour for log in result} == {9, 10}
+    assert await runner.read(lambda repos: repos.days.get(1, date(2026, 6, 7))) is None
+    assert await runner.read(lambda repos: repos.days.get(2, DATE)) is None
 
 
 @pytest.mark.asyncio
-async def test_latest_hours_before_is_the_newest_reading_from_an_earlier_day(db_session):
-    db_session.add_all([
-        make_day_log(winch_id=1, hours=100.0, timestamp=datetime(2026, 6, 4, 9, 0, 0)),
-        make_day_log(winch_id=1, hours=105.5, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
-        make_day_log(winch_id=1, hours=106.5, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
-        make_day_log(winch_id=1, hours=None, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
-        make_day_log(winch_id=1, hours=110.0, timestamp=datetime(2026, 6, 6, 0, 0, 0)),
-        make_day_log(winch_id=2, hours=999.0, timestamp=datetime(2026, 6, 5, 10, 0, 0)),
-    ])
-    await db_session.commit()
-    day_logs = DayLogRepository(db_session)
+async def test_a_day_is_never_created_twice(db, create):
+    await create()
+    before = await saved(db)
 
-    assert await day_logs.latest_hours_before(1, date(2026, 6, 6)) == 106.5, "the later entry wins a tie"
-    assert await day_logs.latest_hours_before(1, date(2026, 6, 4)) is None
-    assert await day_logs.latest_hours_before(3, date(2026, 6, 6)) is None
+    with pytest.raises(AlreadyExists):
+        await create(replace(DAY, launches=[]))
+    assert await saved(db) == before
 
 
 @pytest.mark.asyncio
-async def test_add_saves_the_log_and_returns_it_as_given(db_session):
-    new_log = NewDayLog(
-        squadron_id="123 VGS", winch_id=1, type="cable_check", timestamp=datetime(2026, 6, 6, 9, 0, 0, tzinfo=timezone.utc),
-        operator_sn="OFF-1002", trainee="TRN-1", hours=100.5,
-    )
+@pytest.mark.parametrize("damage", [
+    {"sign_ons": None}, {"brought_forward": {"left": "many"}}, {"finish_day": {"service_no": "OP-1", "timestamp": NINE}},
+    {"inspection.corrected": {"middle": 1}},
+    {"launches": {"9b": {"drum": "left", "launched_at": NINE, "operator_sn": "OP-1"}}},
+], ids=["no-sign-ons", "wrong-type", "finish-without-hours", "unknown-drum", "launch-without-a-number"])
+async def test_a_damaged_day_is_an_error(damage, db, runner, create):
+    await create()
+    await db.document(PATH).update(damage)
 
-    log = await DayLogRepository(db_session).add(new_log)
-
-    # Not read back: the database drops the time zone, which the response needs.
-    assert log == DayLog(id=log.id, **asdict(new_log))
-    db_session.expire_all()
-    saved = (await db_session.scalars(select(Day_Log))).one()
-    assert saved.to_entity(DayLog) == replace(log, timestamp=datetime(2026, 6, 6, 9, 0, 0))
+    with pytest.raises(ValidationError):
+        await runner.read(lambda repos: repos.days.get(1, DATE))
 
 
 @pytest.mark.asyncio
-async def test_list_for_squadron_day_covers_every_winch_but_only_that_day(db_session):
-    db_session.add_all([
-        make_day_log(id=1, timestamp=datetime(2026, 6, 6, 0, 0, 0), hours=None),
-        make_day_log(id=2, winch_id=2, timestamp=datetime(2026, 6, 6, 23, 59, 59)),
-        make_day_log(id=3, timestamp=datetime(2026, 6, 5, 23, 59, 59)),
-        make_day_log(id=4, timestamp=datetime(2026, 6, 7, 0, 0, 0)),
-        make_day_log(id=5, squadron_id="456 VGS", timestamp=datetime(2026, 6, 6, 9, 0, 0)),
-    ])
-    await db_session.commit()
+async def test_list_for_winches_returns_the_days_that_exist(db, runner, create):
+    await create()
+    await create(replace(DAY, winch_id=3))
+    await create(replace(DAY, winch_id=4))
+    await create(replace(DAY, winch_id=2, date=date(2026, 6, 5)))
 
-    logs = await DayLogRepository(db_session).list_for_squadron_day("123 VGS", date(2026, 6, 6))
+    days = await runner.read(lambda repos: repos.days.list_for_winches([1, 2, 3], DATE))
 
-    assert sorted(log.id for log in logs) == [1, 2]
-    assert logs[0] == DayLog(id=1, squadron_id="123 VGS", winch_id=1, type="sign_on",
-                             timestamp=datetime(2026, 6, 6, 0, 0, 0), operator_sn="12345678", trainee=None, hours=None)
+    assert sorted(days, key=lambda day: day.winch_id) == [DAY, replace(DAY, winch_id=3)]
+    assert await runner.read(lambda repos: repos.days.list_for_winches([], DATE)) == []
+
+
+CABLE_CHECK = Step(service_no="OP-2", timestamp=NINE)
+FINISH = Finish(service_no="OP-2", timestamp=NINE, hours=101.0)
 
 
 @pytest.mark.asyncio
-async def test_delete_for_winches_leaves_other_squadrons_and_winches_alone(db_session):
-    db_session.add_all([
-        make_day_log(id=1, winch_id=1),
-        make_day_log(id=2, winch_id=2),
-        make_day_log(id=3, winch_id=3),
-        make_day_log(id=4, winch_id=1, squadron_id="456 VGS"),
-    ])
-    await db_session.commit()
+@pytest.mark.parametrize(("save", "changed"), [
+    (lambda days: days.add_sign_on(1, DATE, replace(SIGN_ON, trainee=None)),
+     {"sign_ons": [asdict(SIGN_ON), {**asdict(SIGN_ON), "trainee": None}]}),
+    (lambda days: days.save_cable_check(1, DATE, CABLE_CHECK), {"cable_check": asdict(CABLE_CHECK)}),
+    (lambda days: days.save_finish(1, DATE, FINISH), {"finish_day": asdict(FINISH)}),
+], ids=["sign-on", "cable-check", "finish"])
+async def test_saving_a_step_leaves_everything_else_alone(save, changed, db, runner, create):
+    await create()
+    await db.document(PATH).update({"added_later": 1})
+    before = await saved(db)
 
-    await DayLogRepository(db_session).delete_for_winches("123 VGS", (1, 2))
-    await db_session.commit()
+    await runner.run(lambda repos: save(repos.days))
 
-    assert sorted(await db_session.scalars(select(Day_Log.id))) == [3, 4]
+    assert await saved(db) == {**before, **changed}
+
+
+@pytest.mark.asyncio
+async def test_adding_and_deleting_a_launch_leaves_everything_else_alone(db, runner, create):
+    await create()
+    await db.document(PATH).update({"added_later": 1})
+    before = deepcopy(await saved(db))
+    launch = replace(FIRST, id="0`c.d", number=9)
+
+    await runner.run(lambda repos: repos.days.add_launch(1, DATE, launch))
+
+    after = await saved(db)
+    assert after["launches"].pop("0`c.d") == {
+        "number": 9, "drum": "left", "launched_at": NINE, "operator_sn": "OP-1",
+    }
+    assert after == before
+
+    await runner.run(lambda repos: repos.days.delete_launch(1, DATE, "0`c.d"))
+    assert await saved(db) == before
+
+
+@pytest.mark.asyncio
+async def test_list_dates_and_delete_stay_within_one_winch(db, runner, create):
+    for winch_id, day in ((1, 6), (1, 5), (2, 6)):
+        await create(replace(DAY, winch_id=winch_id, date=date(2026, 6, day)))
+
+    assert await runner.read(lambda repos: repos.days.list_dates(1)) == [date(2026, 6, 5), DATE]
+
+    await runner.run(lambda repos: repos.days.delete(1, DATE))
+    assert await saved(db) is None
+    assert await saved(db, "winches/1/days/2026-06-05") and await saved(db, "winches/2/days/2026-06-06")

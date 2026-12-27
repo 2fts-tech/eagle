@@ -3,7 +3,7 @@ from datetime import datetime
 
 from core.clock import utc_now
 from core.principal import Principal
-from database.transaction import TransactionRunner
+from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
 from domain.day_log.entities import DayProgress
 from domain.home.schema import Home, HomeWinch
@@ -17,18 +17,19 @@ class HomeService:
         self._authz = AuthorizationService()
 
     async def get(self, principal: Principal) -> Home:
-        """The signed-in operator, and how far each of their squadron's winches has got today."""
-        return await self._tx.run(lambda repos: self._get(repos, principal))
+        """The signed-in user, and how far each of their squadron's winches has got today."""
+        return await self._tx.read(lambda repos: self._get(repos, principal))
 
     async def _get(self, repos: Repos, principal: Principal) -> Home:
-        operator = await self._authz.operator(repos, principal, principal.operator_sn)
-        winches = await repos.winches.list_for_squadron(operator.squadron_id)
-        logs = await repos.day_logs.list_for_squadron_day(operator.squadron_id, self._now().date())
-        return Home(operator=operator, winches=[
+        user = await self._authz.user(repos, principal, principal.operator_sn)
+        winches = await repos.winches.list_for_squadron(user.squadron_id)
+        days = await repos.days.list_for_winches([winch.id for winch in winches], self._now().date())
+        today = {day.winch_id: day for day in days}
+        return Home(operator=user, winches=[
             HomeWinch(
                 id=winch.id,
                 registration=winch.registration,
-                status=DayProgress(log for log in logs if log.winch_id == winch.id).status,
+                status=DayProgress(today.get(winch.id)).status,
             )
             for winch in winches
         ])

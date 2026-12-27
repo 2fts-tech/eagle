@@ -1,11 +1,9 @@
-from typing import Literal
 from core.schemas import ORMModel
 
-class OperatorRead(ORMModel):
+class UserRead(ORMModel):
     service_no: str
     name: str
     squadron_id: str
-    qualification_level: Literal["trainee", "operator", "instructor", "examiner"]
 
 
 class Person(ORMModel):

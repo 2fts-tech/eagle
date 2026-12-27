@@ -10,14 +10,14 @@ Viking Winch is built with a modern, robust technology stack designed for perfor
 
 - **Frontend**: React, TypeScript, and Vite for a lightning-fast, responsive user interface. ⚛️
 - **Backend**: FastAPI (Python) for a high-performance, asynchronous REST API. ⚡
-- **Database**: MySQL, managed via SQLModel and Alembic for reliable data persistence and schema migrations. 🗄️
+- **Database**: Firestore, with its emulator for local work and tests. 🗄️
 - **Infrastructure**: Docker for containerized database provisioning. 🐳
 
 ## 📋 Prerequisites
 
 Ensure your development environment meets the following requirements:
 
-- **Python**: `>=3.9` recommended 🐍
+- **Python**: `>=3.11` 🐍
 - **Node.js**: `>=18` recommended 🟢
 - **Docker**: Installed and running (along with Docker Compose) 📦
 - **uv**: Fast Python package installer and resolver (`curl -LsSf https://astral.sh/uv/install.sh | sh`) 🚀
@@ -59,47 +59,41 @@ Ensure `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `VITE_CLERK_JWT_TEMPLATE` are set
 **Backend Configuration:**
 Create a `.env` file in the `backend/` directory:
 ```env
-DB_USER=vgs_api
-DB_NAME=vgs_management
-DB_HOST=localhost
-DB_PORT=3306
-DB_PASSWORD=localdev_api
+GOOGLE_CLOUD_PROJECT=demo-eagle
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
 ENVIRONMENT=local
 ```
 
 ### 2. Database Initialization 🗄️
 
-Ensure the Docker daemon is running, then spin up the MySQL container:
+Ensure the Docker daemon is running, then start the Firestore emulator:
 ```bash
 sudo systemctl enable --now docker
-docker compose up -d
+docker compose up -d --wait firestore
 ```
+The emulator forgets everything when it stops.
 
 ### 3. Backend Setup 🐍
 
-Initialize the database schema and start the API server:
+Load the squadrons, winches and sample users, then start the API server:
 ```bash
 cd backend
-# Apply latest schema migrations
-uv run alembic upgrade head
-
-# Optional: Seed the database with mock data
-# docker exec -i vgs_mysql_mock mysql -u vgs_api -plocaldev_api vgs_management < database/seed.sql
+# Adds what is missing and leaves everything else alone
+uv run python seed.py database/seed.json
 
 # Start the API server
 uv run uvicorn main:app
 ```
-*(If you encounter a `503 Service Unavailable` error, the database is still initializing. Wait 10 seconds and try again.)*
+*(A `503 Service Unavailable` error means the API cannot reach the emulator. Check that it is running.)*
 
 The interactive API documentation will be available at: **[http://127.0.0.1:8000/docs#/](http://127.0.0.1:8000/docs#/)**
 
-#### Managing Database Migrations
-When modifying SQLAlchemy models, generate and apply new migrations using Alembic:
+The backend tests use the emulator too, in a project of their own, so your local data is safe:
 ```bash
-cd backend
-uv run alembic revision --autogenerate -m "Description of changes"
-uv run alembic upgrade head
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 uv run pytest
 ```
+
+How the data is laid out is in [ADR 0004](docs/adr/0004-firestore.md).
 
 ### 4. Frontend Setup 💻
 

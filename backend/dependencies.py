@@ -1,24 +1,26 @@
 """Builds the services for FastAPI. Tests override get_transaction_runner."""
 from fastapi import Depends
 
-from database.session import SessionLocal
-from database.transaction import TransactionRunner
+from database.firestore import TransactionRunner
 from domain.day_log.service import DayLogService
 from domain.home.service import HomeService
 from domain.launch.service import LaunchService
-from domain.operator.identity import fetch_clerk_operator
-from domain.operator.service import OperatorService
 from domain.repositories import Repos
 from domain.reset.service import ResetService
+from domain.user.identity import fetch_clerk_profile
+from domain.user.service import UserService
 from domain.winch.service import WinchService
+
+# One for the whole app, because it holds the connection to the database.
+_transactions = TransactionRunner(Repos)
 
 
 def get_transaction_runner() -> TransactionRunner[Repos]:
-    return TransactionRunner(SessionLocal, Repos)
+    return _transactions
 
 
-def get_operator_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> OperatorService:
-    return OperatorService(tx, fetch_clerk_operator)
+def get_user_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> UserService:
+    return UserService(tx, fetch_clerk_profile)
 
 
 def get_home_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> HomeService:

@@ -11,9 +11,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.principal import Principal
-from dependencies import get_operator_service
-from domain.operator.entities import Operator
-from domain.operator.service import OperatorService
+from dependencies import get_user_service
+from domain.user.entities import User
+from domain.user.service import UserService
 
 
 logger = logging.getLogger(__name__)
@@ -129,22 +129,22 @@ async def get_token_subject(
 
 async def get_current_principal(
     subject: str = Depends(get_token_subject),
-    operators: OperatorService = Depends(get_operator_service),
+    users: UserService = Depends(get_user_service),
 ) -> Principal:
-    return _principal(subject, await operators.resolve(subject))
+    return _principal(subject, await users.resolve(subject))
 
 
 async def get_refreshed_principal(
     subject: str = Depends(get_token_subject),
-    operators: OperatorService = Depends(get_operator_service),
+    users: UserService = Depends(get_user_service),
 ) -> Principal:
     """For GET /home, so a change made in Clerk applies the next time the app is opened."""
-    return _principal(subject, await operators.refresh(subject))
+    return _principal(subject, await users.refresh(subject))
 
 
-def _principal(subject: str, operator: Operator) -> Principal:
+def _principal(subject: str, user: User) -> Principal:
     return Principal(
         subject=subject,
-        squadron_id=operator.squadron_id,
-        operator_sn=operator.service_no,
+        squadron_id=user.squadron_id,
+        operator_sn=user.service_no,
     )

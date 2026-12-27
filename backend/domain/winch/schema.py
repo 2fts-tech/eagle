@@ -1,11 +1,11 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from core.schemas import ORMModel, UtcDatetime
+from core.schemas import ORMModel
 from domain.day_log.entities import Stage
 from domain.launch.schema import LaunchView
-from domain.operator.schema import Person
+from domain.user.schema import Person
 
 
 class WinchRead(ORMModel):
@@ -49,7 +49,7 @@ class Today(BaseModel):
 class ExportSignOn(BaseModel):
     operator: Person
     trainee: Person | None
-    signed_on_at: UtcDatetime
+    signed_on_at: datetime
 
 
 class ExportRepair(BaseModel):
@@ -62,8 +62,9 @@ class ExportLaunch(BaseModel):
     number: int | None
     is_burn: bool
     driver: Person
-    remarks: list[str]
-    repairs: list[ExportRepair]
+    # Always empty until #156 saves them.
+    remarks: list[str] = []
+    repairs: list[ExportRepair] = []
 
 
 class ExportLaunches(BaseModel):

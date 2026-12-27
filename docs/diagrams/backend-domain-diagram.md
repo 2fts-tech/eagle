@@ -1,7 +1,7 @@
 # Backend domain diagram
 
-Source of truth: `backend/.importlinter`, which CI checks on every pull
-request. This page is written by hand from those rules, so update it when they
+Source of truth: `backend/.importlinter` and the Ruff rules in
+`backend/pyproject.toml`, which CI checks on every pull request. This page is written by hand from those rules, so update it when they
 change.
 
 ## Layers
@@ -14,25 +14,27 @@ flowchart TD
     service -->|"checks permissions with"| authz["AuthorizationService"]
     service -->|"passes a function to"| runner["TransactionRunner"]
     runner -->|"gives it the repositories"| repository["repository.py"]
-    repository --> model["model.py"]
+    repository -->|"reads and writes"| firestore[("Firestore")]
 ```
 
 | Layer | Does | May not import |
 |---|---|---|
-| Router | Parses the request, gets the signed-in user, calls its own service | Another domain's service, any repository or model, `database/`, SQLAlchemy |
-| Service | Applies business rules and permission checks, combines repositories, decides what is one transaction | Any router or model, FastAPI, SQLAlchemy |
-| Repository | Reads and writes one domain's records, returns plain objects from `entities.py` | Another domain's repository or model, any router, service or schema, FastAPI |
+| Router | Parses the request, gets the signed-in user, calls its own service | Another domain's service, any repository, `database/`, Google's library |
+| Service | Applies business rules and permission checks, combines repositories, decides what is one transaction | Any router, FastAPI, Google's library |
+| Repository | Reads and writes one domain's records, returns plain objects from `entities.py` | Another domain's repository, any router, service or schema, FastAPI |
 
 `backend/dependencies.py` builds the services for FastAPI. The transaction rules
-are in [ADR 0003](../adr/0003-service-owned-transactions.md), and
-[the launch sequence](backend-orchestrated-write-sequence.md) shows them in use.
+are in [ADR 0003](../adr/0003-service-owned-transactions.md) and
+[ADR 0004](../adr/0004-firestore.md), which also has the database layout.
+[The launch sequence](backend-orchestrated-write-sequence.md) shows them in use.
 
-The linter cannot check `auth.py`, `main.py` and `dependencies.py`, because they
-are single files rather than packages.
+The import linter cannot check `auth.py`, `main.py` and `dependencies.py`, because
+they are single files rather than packages. Ruff checks every file, and allows
+Google's library only in the repositories, `database/firestore.py` and tests.
 
 ## Which services use which repositories
 
-A service may use any domain's repository. All of them except `OperatorService`,
+A service may use any domain's repository. All of them except `UserService`,
 which only signs people in, also check permissions through
 `AuthorizationService`. `DayLogService` uses `WinchService` too, to reply with
 the day after each step.
@@ -41,7 +43,7 @@ the day after each step.
 flowchart LR
     subgraph services["Services"]
         authz["AuthorizationService"]
-        operator_s["OperatorService"]
+        user_s["UserService"]
         home_s["HomeService"]
         winch_s["WinchService"]
         day_log_s["DayLogService"]
@@ -49,22 +51,23 @@ flowchart LR
         reset_s["ResetService"]
     end
     subgraph repositories["Repositories"]
-        winch_r["winch"]
-        operator_r["operator"]
-        squadron_r["squadron"]
-        day_log_r["day_log"]
-        launch_r["launch"]
+        winch_r["winches"]
+        user_r["users"]
+        squadron_r["squadrons"]
+        day_r["days"]
     end
 
-    authz --> winch_r & operator_r
-    operator_s --> operator_r & squadron_r
-    home_s --> winch_r & day_log_r
-    winch_s --> operator_r & day_log_r & launch_r
-    day_log_s --> operator_r & day_log_r & launch_r
+    authz --> winch_r & user_r
+    user_s --> user_r & squadron_r
+    home_s --> winch_r & day_r
+    winch_s --> user_r & day_r
+    day_log_s --> winch_r & user_r & day_r
     day_log_s --> winch_s
-    launch_s --> operator_r & day_log_r & launch_r
-    reset_s --> day_log_r & launch_r
+    launch_s --> winch_r & day_r
+    reset_s --> winch_r & day_r
 ```
+
+A day's launches are part of its record, so launches have no repository of their own.
 
 ## Endpoints
 
@@ -74,26 +77,26 @@ the reads for that reply are left out too.
 
 | Endpoint | Service method | Repositories |
 |---|---|---|
-| `GET /home` | `HomeService.get` | `winch`, `day_log` |
-| `GET /winches/{winch_id}/today` | `WinchService.today` | `day_log`, `launch`, `operator` |
-| `GET /winches/{winch_id}/export` | `WinchService.export` | `day_log`, `launch`, `operator` |
-| `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `day_log`, `launch` |
-| `POST /winches/{winch_id}/sign-on` | `DayLogService.sign_on` | `day_log`, `operator` |
-| `POST /winches/{winch_id}/cable-check` | `DayLogService.sign_cable_check` | `day_log` |
-| `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `day_log` |
-| `POST /winches/{winch_id}/launches` | `LaunchService.create_launch` | `day_log`, `launch` |
-| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `day_log`, `launch` |
-| `POST /winches/{winch_id}/launches/{launch_id}/remarks` | `LaunchService.add_remark` | `launch` |
-| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | `LaunchService.add_repair` | `launch`, `operator` |
-| `POST /dev/reset-testvgs` | `ResetService.reset` | `day_log`, `launch` |
+| `GET /home` | `HomeService.get` | `winches`, `days` |
+| `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users` |
+| `GET /winches/{winch_id}/export` | `WinchService.export` | `days`, `users` |
+| `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `days`, `winches` |
+| `POST /winches/{winch_id}/sign-on` | `DayLogService.sign_on` | `days`, `users` |
+| `POST /winches/{winch_id}/cable-check` | `DayLogService.sign_cable_check` | `days` |
+| `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `days`, `winches` |
+| `POST /winches/{winch_id}/launches` | `LaunchService.create_launch` | `days`, `winches` |
+| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `days`, `winches` |
+| `POST /winches/{winch_id}/launches/{launch_id}/remarks` | None. Answers 501 until #156 | None |
+| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | None. Answers 501 until #156 | None |
+| `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches` |
 
-`GET /health` has no service. It checks the database connection directly from
-`main.py`.
+`GET /health` has no service. `main.py` reads one record to see whether the database
+answers.
 
 ## The stage of the day
 
 `DayProgress` in `backend/domain/day_log/entities.py` works out how far a winch
-has got from its day logs. The status in the winch picker, the `stage` in `today`
+has got from the steps saved in its day. The status in the winch picker, the `stage` in `today`
 and the rules for each step all come from it, so the screen shown and the rule
 enforced cannot disagree.
 
