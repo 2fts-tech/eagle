@@ -8,10 +8,14 @@ import pytest
 import pytest_asyncio
 from google.cloud.firestore import AsyncClient
 
-# The tests empty the database, so they only ever run on the emulator, in a project of their own.
-if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
+# Most tests empty the database, so they only ever run on the emulator, in a project of their own.
+# test_clashes.py cleans up after itself, so it can also run on a real one:
+# CLASH_TEST_PROJECT=<project ID> pytest tests/test_clashes.py
+if os.environ.get("CLASH_TEST_PROJECT") == "eagle-1626d":
+    pytest.exit("eagle-1626d is for production. Use the test project.", 2)
+if not (os.environ.get("CLASH_TEST_PROJECT") or os.environ.get("FIRESTORE_EMULATOR_HOST")):
     pytest.exit("Set FIRESTORE_EMULATOR_HOST and start the emulator: docker compose up -d --wait firestore", 2)
-os.environ["GOOGLE_CLOUD_PROJECT"] = "demo-tests"
+os.environ["GOOGLE_CLOUD_PROJECT"] = os.environ.get("CLASH_TEST_PROJECT") or "demo-tests"
 os.environ.setdefault("ENVIRONMENT", "test")
 
 from auth import Principal, get_current_principal, get_refreshed_principal
@@ -19,6 +23,15 @@ from database.firestore import TransactionRunner
 from dependencies import get_transaction_runner
 from domain.repositories import Repos
 from main import app
+
+ON_A_REAL_DATABASE = bool(os.environ.get("CLASH_TEST_PROJECT"))
+if ON_A_REAL_DATABASE:
+    os.environ.pop("FIRESTORE_EMULATOR_HOST", None)  # after the imports, because .env may set it
+
+
+def pytest_collection_modifyitems(items):
+    if ON_A_REAL_DATABASE:
+        items[:] = [item for item in items if item.path.name == "test_clashes.py"]
 
 
 @pytest_asyncio.fixture
