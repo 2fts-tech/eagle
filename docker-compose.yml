@@ -13,6 +13,19 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
 
+  firestore:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.2-emulators
+    container_name: vgs_firestore
+    command: gcloud emulators firestore start --host-port=0.0.0.0:8080 --rules=/firestore.rules
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./backend/firestore.rules:/firestore.rules:ro
+    healthcheck:
+      test: curl -fs http://localhost:8080
+      interval: 2s
+      retries: 30
+
   backend:
     build:
       context: ./backend

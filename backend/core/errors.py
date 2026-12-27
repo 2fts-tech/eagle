@@ -27,3 +27,7 @@ class Conflict(DomainError):
 
 class ServiceUnavailable(DomainError):
     """An outside service, such as Clerk, did not answer properly."""
+
+
+class DatabaseUnavailable(Exception):
+    """The database did not answer in time, or saves kept clashing. Not a refusal, so not a DomainError."""

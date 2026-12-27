@@ -20,6 +20,7 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'docker-compose.yml'
 
       - name: Set up Python
         if: steps.filter.outputs.backend == 'true'
@@ -33,8 +34,14 @@ jobs:
         if: steps.filter.outputs.backend == 'true'
         run: pip install -r requirements.txt
 
+      - name: Start the Firestore emulator
+        if: steps.filter.outputs.backend == 'true'
+        run: docker compose up -d --wait firestore
+
       - name: Run tests with coverage
         if: steps.filter.outputs.backend == 'true'
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
         run: coverage run -m pytest
 
       - name: Generate coverage report

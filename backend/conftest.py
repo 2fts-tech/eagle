@@ -2,8 +2,10 @@ import inspect
 import os
 from unittest.mock import create_autospec
 
+import httpx
 import pytest
 import pytest_asyncio
+from google.cloud.firestore import AsyncClient
 
 # Inject dummy environment variables for CI/CD before app imports
 os.environ.setdefault("DB_USER", "test_user")
@@ -12,6 +14,11 @@ os.environ.setdefault("DB_NAME", "test_db")
 os.environ.setdefault("DB_HOST", "127.0.0.1")
 os.environ.setdefault("DB_PORT", "3306")
 os.environ.setdefault("ENVIRONMENT", "test")
+
+# The tests empty the database, so they only ever run on the emulator, in a project of their own.
+if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
+    pytest.exit("Set FIRESTORE_EMULATOR_HOST and start the emulator: docker compose up -d --wait firestore", 2)
+os.environ["GOOGLE_CLOUD_PROJECT"] = "demo-tests"
 
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from database.session import get_db
@@ -63,6 +70,17 @@ def override_dependency():
     app.dependency_overrides[get_refreshed_principal] = lambda: app.dependency_overrides[get_current_principal]()
     yield
     app.dependency_overrides.clear()
+
+@pytest_asyncio.fixture
+async def db() -> AsyncClient:
+    """An empty Firestore database."""
+    client = AsyncClient(project="demo-tests")
+    async with httpx.AsyncClient() as http:
+        response = await http.delete(
+            f"http://{os.environ['FIRESTORE_EMULATOR_HOST']}/emulator/v1/projects/demo-tests/databases/(default)/documents"
+        )
+    response.raise_for_status()
+    return client
 
 # 5. For service tests, which use no database
 @pytest.fixture
