@@ -49,8 +49,7 @@ from unit-test runtime.
 
 ### Reliability and fault handling
 
-Inject database connection failures into `/health` and representative read/write
-routes, and make the identity-provider key/configuration lookup fail. Verify
+Inject database connection failures into representative read/write routes, and make the identity-provider key/configuration lookup fail. Verify
 the documented HTTP status, retry header, UI error, and absence of a
 success-shaped state update.
 

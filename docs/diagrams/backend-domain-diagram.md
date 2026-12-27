@@ -90,8 +90,7 @@ the reads for that reply are left out too.
 | `POST /winches/{winch_id}/launches/{launch_id}/repairs` | None. Answers 501 until #156 | None |
 | `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches` |
 
-`GET /health` has no service. `main.py` reads one record to see whether the database
-answers.
+`GET /health` has no service. `main.py` answers it without using the database.
 
 ## The stage of the day
 

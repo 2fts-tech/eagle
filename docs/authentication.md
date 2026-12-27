@@ -147,7 +147,7 @@ Endpoints also receive the principal explicitly and pass it to their service. Th
 - Router dependency: “Is there a valid authenticated principal?”
 - `AuthorizationService`, called by the service: “Can this principal access this exact resource?”
 
-The `/health` endpoint is intentionally separate and remains usable for service/database health checks. It checks database connectivity, not user authentication.
+The `/health` endpoint is intentionally separate and needs no token. It only says that the API is running. It does not use the database, because anyone can call it and each read counts towards the bill.
 
 ## Development reset authorization
 
@@ -305,4 +305,4 @@ Before deploying the authenticated stack:
 7. Confirm the frontend sends an `Authorization` header to a protected endpoint.
 8. Confirm requests without a token receive `401`.
 9. Confirm a valid user from another squadron receives `403` for the protected resource.
-10. Keep `/health` available for platform health checks, but do not use it as proof that protected business routes are accessible.
+10. Keep `/health` available for platform health checks, but do not use it as proof that the database answers or that protected routes work.
