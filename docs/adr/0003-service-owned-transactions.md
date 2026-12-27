@@ -31,9 +31,11 @@ launch arrived while a "finish day" was being saved:
   generated ID, but never commit. Routers never see a session.
 - **Every run opens a new session,** so nothing read earlier in the request can
   hide a newer change.
-- **Recording a launch or a correction locks the winch first,** before any
-  other read. The clock is read straight after the lock, so launch times stay
-  in the same order as launch numbers.
+- **Every change to a winch's day locks the winch first,** before any other
+  read. That covers the inspection, sign-on, cable check, finish, launch, undo,
+  remark and repair, so two people cannot take the same step at once. The clock
+  is read straight after the lock, so launch times stay in the same order as
+  launch numbers. The development reset is the one exception.
 - **The function may run more than once.** MySQL runs it once, but Firestore
   runs it again when two requests collide. So it reads first and writes last,
   calls nothing outside the database, and changes nothing outside itself. For
@@ -43,8 +45,9 @@ launch arrived while a "finish day" was being saved:
 
 - All the reads behind one response come from the same transaction, so a day's
   logs and launches always match each other.
-- One request can use two sessions one after the other: one to sign in and one
-  for the work.
+- One request can use several sessions one after the other: one to sign in and
+  one for the work. An inspection, sign-on, cable check or finish uses a third,
+  because it saves last and then reads the day back for its reply.
 - Service tests use mock repositories and need no database.
 - SQLite ignores row locks, so the default tests cannot show that a launch
   waits. After changing the lock or the order of reads, repeat the finish and

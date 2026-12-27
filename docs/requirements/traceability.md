@@ -21,13 +21,13 @@ tested.
 |---|---|---|
 | Authentication | no token; wrong scheme; expired token; unknown issuer; wrong audience; missing squadron/operator mapping; valid Clerk token | Equivalence partitioning, negative testing, decision table |
 | Authorization | same squadron; different squadron; unknown winch; operator from another squadron; another operator in the same squadron | Decision table, boundary/error guessing |
-| Winch selection/status | empty squadron; one/multiple winches; duplicate tab attempt; default, DI complete, in-use, and finished statuses | State transition testing, equivalence classes |
-| DI | missing values; zero; decimal drum values; negative values; malformed hours; cloud values missing; changed one drum; changed both drums | Boundary value analysis, input partitioning, state testing |
-| Sign-on | no trainee; valid trainee; current operator as trainee; reload existing log; cross-squadron operator | Decision table, data-flow testing |
-| Cable check/launch gate | launch before cable check; after cable check; after finish; left/right drum; first and subsequent numbered launch; burn; undo | State transition, concurrency, pairwise drum/burn combinations |
-| Corrections | no drum; left only; right only; both; negative; maximum integer; no DI; after finish | Boundary value analysis, transaction/atomicity testing |
-| Remarks/repairs | no previous launch; empty text; normal remark; repair text in remarks panel; worker equals supervisor; valid worker/supervisor; repeated append | Equivalence classes, decision table |
-| Finish day | no DI hours; equal stop/DI hours; lower stop hours; decimal stop hours; valid stop; launch after finish | Boundary values, state transition |
+| Winch selection/status | empty squadron; one/multiple winches; duplicate tab attempt; default, DI complete, in-use, and finished statuses; failed load and retry | State transition testing, equivalence classes |
+| DI | missing values; zero; decimal drum values; negative values; malformed hours; cloud values missing; changed one drum; changed both drums; second DI on the same day | Boundary value analysis, input partitioning, state testing |
+| Sign-on | no trainee; valid trainee; current operator as trainee; reload existing log; cross-squadron operator or trainee; before DI; after finish | Decision table, data-flow testing |
+| Cable check/launch gate | launch before cable check; after cable check; after finish; left/right drum; first and subsequent numbered launch; burn; undo; undo of a launch that is no longer the latest; undo after finish | State transition, concurrency, pairwise drum/burn combinations |
+| Corrections | neither drum differs; left only; right only; both; no brought-forward number; negative; maximum integer; failure part way through the DI | Boundary value analysis, transaction/atomicity testing |
+| Remarks/repairs | no previous launch; empty text; normal remark; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
+| Finish day | no DI hours; equal stop/DI hours; lower stop hours; decimal stop hours; valid stop; second finish; launch after finish | Boundary values, state transition |
 | Retrieval/export | day boundary timestamps; no records; multiple sign-ons; different cable-check/finish operators; burns; remarks and repairs; more than 15 launches | Boundary/date testing, data mapping, oracle comparison |
 | Offline/synchronization | initial cache; offline launch/day log; shared-device operator switch; reconnect; duplicate upload; partial failure; server-wins conflict; end-of-day notification; one-month admin escalation; logout/device loss; aircraft-log estimate | State transition, fault injection, property-based/idempotency testing, notification/oracle testing |
 | Administration | role/resource/action matrix; valid CRUD; invalid role; audit fields; historical record correction; concurrent admin/operator changes | Decision table, authorization testing, audit/oracle comparison |
@@ -94,13 +94,13 @@ address or discuss in the portfolio:
 - performance targets and representative load measurements are not stated in
   the application;
 - concurrency and launch-number uniqueness need explicit stress coverage;
-- complete cross-squadron negative coverage should include every resource route;
-- export cell-level tests, especially cable-check versus finish-day identity,
-  need explicit fixtures;
 - end-to-end browser and accessibility evidence is not equivalent to unit
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
   should show a successful run rather than only citing the YAML definition.
+- the app cannot choose a trainee (FR-014) or add a repair (FR-026, FR-027)
+  until people can be entered by service number, although the API accepts and
+  tests both;
 - offline-first storage, synchronization, conflict recovery, shared-device
   isolation, and administrative role workflows are target features not yet
   evidenced by the current implementation;

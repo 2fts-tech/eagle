@@ -8,7 +8,7 @@ baseline, not proof that any requirement is met.
 
 Question IDs are stable and never reused, so gaps in the sequence are expected.
 
-Last updated: 2026-11-30
+Last updated: 2026-12-27
 
 ## 1. Assumptions
 
@@ -20,7 +20,7 @@ records the consequence and the test or design change it would require.
 | A-001 | The system under test is this repository: React/Vite client, FastAPI API, SQLAlchemy persistence, authentication integration, spreadsheet export and CI automation. External identity providers, the MySQL service, browsers and user devices are dependencies outside it. | README system boundary | Dependency failures would be misattributed to the system, and tests would have to own behaviour the system cannot control. |
 | A-002 | A "day" is the UTC calendar date for the selected winch. Day queries use a start-inclusive, end-exclusive interval. | Repository behaviour; SR-009 | Records near midnight would be filed under the wrong day, and the boundary-test oracle for SR-009 and FR-023 would be wrong. |
 | A-003 | Launch numbers are allocated per winch and per drum. A burn is a recorded launch event without a new launch number. | Repository behaviour; FR-018, FR-019 | The FR-018 oracle and the export continuation totals (FR-036) would be wrong. |
-| A-004 | The API accepts repeated day-log entries; the normal sequence (DI, sign-on, cable check, finish) is guided by the UI. | Repository behaviour | No consequence for the assumption itself, but tests must cover both the UI sequence and direct-API sequences. Out-of-order API sequences are recorded as divergences, not defects, unless a requirement forbids them. |
+| A-004 | The API enforces the order of the day. The DI, the cable check and the finish are each accepted once a day. Sign-on, cable check and finish need today's DI and are refused after the finish. Signing on again is allowed, because the operator or trainee can change. | Repository behaviour (issue #151) | An out-of-date phone could repeat a step or add to a finished day. Tests must cover direct API calls in the wrong order as well as the UI sequence, and expect HTTP 409. |
 | A-005 | Clerk honours its documented token and key-publication (JWKS) contracts. | FR-002, SR-001 | Tests using locally signed tokens would not detect provider-side changes. Provider unavailability must still surface as HTTP 503 (SR-001). |
 | A-006 | The in-memory SQLite test database is representative of MySQL for single-connection application logic. | CR-003; `backend/conftest.py` | Behaviour that depends on MySQL, especially row locking for concurrent launch numbering (SR-004), is not verified by the default suite. Those tests must run against the docker-compose MySQL service. |
 | A-007 | A normal operating day has up to 35 launches per winch. Only about one weekend of real beta usage data exists. | QR-005; beta operation | Performance tests based on this profile could under- or over-load the system. Results are stated against a synthetic workload, not production traffic. |

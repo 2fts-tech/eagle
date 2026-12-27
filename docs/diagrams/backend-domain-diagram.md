@@ -32,15 +32,17 @@ are single files rather than packages.
 
 ## Which services use which repositories
 
-A service may use any domain's repository. All of them except `OperatorService`'s
-sign-in also check permissions through `AuthorizationService`.
+A service may use any domain's repository. All of them except `OperatorService`,
+which only signs people in, also check permissions through
+`AuthorizationService`. `DayLogService` uses `WinchService` too, to reply with
+the day after each step.
 
 ```mermaid
 flowchart LR
     subgraph services["Services"]
         authz["AuthorizationService"]
         operator_s["OperatorService"]
-        squadron_s["SquadronService"]
+        home_s["HomeService"]
         winch_s["WinchService"]
         day_log_s["DayLogService"]
         launch_s["LaunchService"]
@@ -54,44 +56,57 @@ flowchart LR
         launch_r["launch"]
     end
 
-    authz --> winch_r & operator_r & day_log_r
+    authz --> winch_r & operator_r
     operator_s --> operator_r & squadron_r
-    squadron_s --> squadron_r
-    winch_s --> winch_r & operator_r & squadron_r & day_log_r & launch_r
-    day_log_s --> day_log_r
-    launch_s --> launch_r & day_log_r
+    home_s --> winch_r & day_log_r
+    winch_s --> operator_r & day_log_r & launch_r
+    day_log_s --> operator_r & day_log_r & launch_r
+    day_log_s --> winch_s
+    launch_s --> operator_r & day_log_r & launch_r
     reset_s --> day_log_r & launch_r
 ```
 
 ## Endpoints
 
-The last column leaves out what the permission check reads.
+The last column leaves out what the permission check reads. The inspection,
+sign-on, cable check and finish all reply with the same response as `today`, and
+the reads for that reply are left out too.
 
 | Endpoint | Service method | Repositories |
 |---|---|---|
-| `GET /operators/me` | `OperatorService.get_me` | none |
-| `GET /operators/{service_no}` | `OperatorService.get` | none |
-| `GET /squadrons/{squadron_id}/operators` | `OperatorService.list_for_squadron` | `squadron`, `operator` |
-| `GET /squadrons/{squadron_id}/exists` | `SquadronService.exists` | `squadron` |
-| `GET /winches/{winch_id}` | `WinchService.get` | none |
-| `GET /squadrons/{squadron_id}/winches` | `WinchService.list_for_squadron` | `squadron`, `winch` |
-| `GET /squadrons/{squadron_id}/winch_status` | `WinchService.statuses_for_squadron` | `squadron`, `winch`, `day_log` |
-| `GET /winch/{winch_id}/bf_info` | `WinchService.brought_forward` | `launch`, `day_log` |
-| `GET /winch/{winch_id}/day_data` | `WinchService.day_data` | `day_log`, `launch` |
-| `GET /winch/{winch_id}/export_data` | `WinchService.export_data` | `squadron`, `operator`, `day_log`, `launch` |
-| `POST /winch/{winch_id}/day_log` | `DayLogService.create` | `day_log` |
-| `GET /winch/{winch_id}/day_log` | `DayLogService.list_for_day` | `day_log` |
-| `GET /winch/{winch_id}/hours` | `DayLogService.latest_hours` | `day_log` |
-| `POST /launches` | `LaunchService.create_launch` | `day_log`, `launch` |
-| `POST /launches/corrections` | `LaunchService.create_corrections` | `day_log`, `launch` |
-| `POST /launches/remarks` | `LaunchService.add_remark` | `launch` |
-| `POST /launches/repairs` | `LaunchService.add_repair` | `launch` |
-| `DELETE /launches/{launch_id}` | `LaunchService.delete` | `launch` |
-| `GET /launches` | `LaunchService.list_for_day` | `launch` |
+| `GET /home` | `HomeService.get` | `winch`, `day_log` |
+| `GET /winches/{winch_id}/today` | `WinchService.today` | `day_log`, `launch`, `operator` |
+| `GET /winches/{winch_id}/export` | `WinchService.export` | `day_log`, `launch`, `operator` |
+| `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `day_log`, `launch` |
+| `POST /winches/{winch_id}/sign-on` | `DayLogService.sign_on` | `day_log`, `operator` |
+| `POST /winches/{winch_id}/cable-check` | `DayLogService.sign_cable_check` | `day_log` |
+| `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `day_log` |
+| `POST /winches/{winch_id}/launches` | `LaunchService.create_launch` | `day_log`, `launch` |
+| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `day_log`, `launch` |
+| `POST /winches/{winch_id}/launches/{launch_id}/remarks` | `LaunchService.add_remark` | `launch` |
+| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | `LaunchService.add_repair` | `launch`, `operator` |
 | `POST /dev/reset-testvgs` | `ResetService.reset` | `day_log`, `launch` |
 
 `GET /health` has no service. It checks the database connection directly from
 `main.py`.
+
+## The stage of the day
+
+`DayProgress` in `backend/domain/day_log/entities.py` works out how far a winch
+has got from its day logs. The status in the winch picker, the `stage` in `today`
+and the rules for each step all come from it, so the screen shown and the rule
+enforced cannot disagree.
+
+| Stage | When |
+|---|---|
+| `inspection` | Today's inspection has not been signed |
+| `sign_on` | Inspected, but the caller is not the last person to sign on |
+| `launch` | The caller is the last person to sign on |
+| `finished` | The day has been finished, for everyone |
+
+A request with wrong values gets 400 or 422. A request that no longer fits the
+day, such as a second inspection, gets 409, which means the app is out of date. A
+launch without a cable check or after the finish gets 400 (FR-020, FR-021).
 
 ## Packages
 
