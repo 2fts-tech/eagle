@@ -19,7 +19,7 @@ CALLER = Principal(subject="user", squadron_id=SQN_A, operator_sn="OP-A")
 
 WINCH_1 = Winch(id=1, registration="W1", squadron_id=SQN_A)
 WINCH_B = Winch(id=3, registration="W3", squadron_id=SQN_B)
-OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id=SQN_A, qualification_level="operator")
+OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id=SQN_A)
 
 
 @pytest.fixture

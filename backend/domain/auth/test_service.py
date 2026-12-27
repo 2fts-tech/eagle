@@ -23,7 +23,7 @@ def caller(operator_sn: str | None = "OP-A", squadron_id: str = SQN_A, **extra) 
 
 
 def operator(service_no: str = "OP-A", squadron_id: str = SQN_A) -> Operator:
-    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id, qualification_level="operator")
+    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
 def sign_on(operator_sn: str = "OP-A", trainee: str | None = None) -> DayLog:

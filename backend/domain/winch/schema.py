@@ -62,8 +62,9 @@ class ExportLaunch(BaseModel):
     number: int | None
     is_burn: bool
     driver: Person
-    remarks: list[str]
-    repairs: list[ExportRepair]
+    # Always empty until #156 saves them.
+    remarks: list[str] = []
+    repairs: list[ExportRepair] = []
 
 
 class ExportLaunches(BaseModel):

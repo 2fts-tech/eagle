@@ -6,7 +6,6 @@ class Operator:
     service_no: str
     name: str
     squadron_id: str
-    qualification_level: str
 
 
 @dataclass(frozen=True)
@@ -15,4 +14,3 @@ class NewOperator:
     auth_subject: str
     name: str
     squadron_id: str
-    qualification_level: str

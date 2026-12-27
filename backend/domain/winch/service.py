@@ -16,7 +16,6 @@ from domain.winch.schema import (
     DrumNumbers,
     ExportLaunch,
     ExportLaunches,
-    ExportRepair,
     ExportSignOn,
     SignedOn,
     Today,
@@ -59,15 +58,6 @@ class WinchService:
                     number=launch.launch_number,
                     is_burn=launch.is_burn,
                     driver=person(launch.operator_sn),
-                    remarks=launch.remarks,
-                    repairs=[
-                        ExportRepair(
-                            text=repair.text,
-                            worker=person(repair.worker_sn),
-                            supervisor=person(repair.supervisor_sn),
-                        )
-                        for repair in launch.repairs
-                    ],
                 )
                 for launch in launches
                 if launch.drum == drum

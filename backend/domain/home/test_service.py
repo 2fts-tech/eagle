@@ -13,7 +13,7 @@ from domain.winch.entities import Winch
 # Already the next day in the UK, but not in UTC.
 NOW = datetime(2026, 6, 6, 23, 30, 0, tzinfo=timezone.utc)
 CALLER = Principal(subject="user", squadron_id="A VGS", operator_sn="OP-A")
-OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id="A VGS", qualification_level="operator")
+OP_A = Operator(service_no="OP-A", name="Jane Smith", squadron_id="A VGS")
 
 
 @pytest.fixture

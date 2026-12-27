@@ -1,8 +1,8 @@
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date, datetime, timezone
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from domain.launch import entities
 from domain.launch.model import Launch
@@ -24,17 +24,16 @@ def make_launch(**overrides) -> Launch:
     return Launch(**{**defaults, **overrides})
 
 
-ROPE = entities.Repair(text="rope", worker_sn="OP-1", supervisor_sn="OP-2")
 PLAIN = entities.Launch(
     launch_id=1, launch_number=8, squadron_id="123 VGS", winch_id=1, drum="left",
-    timestamp=datetime(2026, 6, 6, 9, 15, 0), operator_sn="12345678", remarks=["PLF"], repairs=[ROPE],
+    timestamp=datetime(2026, 6, 6, 9, 15, 0), operator_sn="12345678",
 )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changes", [
     {},
-    {"drum": "right", "launch_number": None, "remarks": ["corrected brought forward"], "repairs": [ROPE]},
+    {"drum": "right", "launch_number": None},
 ])
 async def test_add_saves_the_launch_and_returns_it_as_given(changes, db_session):
     new = replace(entities.NewLaunch(
@@ -47,46 +46,19 @@ async def test_add_saves_the_launch_and_returns_it_as_given(changes, db_session)
     # Not read back: the database drops the time zone, which the response needs.
     assert launch == entities.Launch(launch_id=launch.launch_id, **vars(new))
     db_session.expire_all()
-    saved = await LaunchRepository(db_session).get(launch.launch_id)
-    assert saved == replace(launch, timestamp=datetime(2026, 6, 6, 9, 15, 0))
+    saved = await LaunchRepository(db_session).list_for_day(1, date(2026, 6, 6))
+    assert saved == [replace(launch, timestamp=datetime(2026, 6, 6, 9, 15, 0))]
 
 
 @pytest.mark.asyncio
-async def test_a_row_saved_without_remarks_or_repairs_has_two_empty_lists(db_session):
-    await db_session.execute(text(
-        "INSERT INTO launches (launch_id, squadron_id, winch_id, drum, operator_sn) VALUES (1, '123 VGS', 1, 'left', 'OP-1')"
-    ))
-
-    launch = await LaunchRepository(db_session).get(1)
-
-    assert (launch.remarks, launch.repairs) == ([], [])
-
-
-@pytest.mark.asyncio
-async def test_get_returns_the_launch_or_nothing(db_session):
-    db_session.add_all([make_launch(launch_id=1, launch_number=8, remarks=["PLF"], repairs=[asdict(ROPE)]), make_launch(launch_id=2)])
+async def test_delete_removes_only_that_launch(db_session):
+    db_session.add_all([make_launch(launch_id=launch_id) for launch_id in (1, 2, 3)])
     await db_session.commit()
 
-    assert await LaunchRepository(db_session).get(1) == PLAIN
-    assert await LaunchRepository(db_session).get(99) is None
-
-
-@pytest.mark.asyncio
-async def test_set_remarks_set_repairs_and_delete_change_only_that_launch(db_session):
-    db_session.add_all([make_launch(launch_id=launch_id, remarks=["PLF"]) for launch_id in (1, 2, 3, 4)])
-    await db_session.commit()
-    launches = LaunchRepository(db_session)
-
-    await launches.set_remarks(1, ["PLF", "late release"])
-    await launches.delete(2)
-    await launches.set_repairs(3, [ROPE, ROPE])
+    await LaunchRepository(db_session).delete(2)
     await db_session.commit()
 
-    db_session.expire_all()
-    saved = {launch.launch_id: launch for launch in await launches.list_for_day(1, date(2026, 6, 6))}
-    assert {launch_id: (launch.remarks, launch.repairs) for launch_id, launch in saved.items()} == {
-        1: (["PLF", "late release"], []), 3: (["PLF"], [ROPE, ROPE]), 4: (["PLF"], []),
-    }
+    assert sorted(await db_session.scalars(select(Launch.launch_id))) == [1, 3]
 
 
 @pytest.mark.asyncio
@@ -151,12 +123,12 @@ async def test_list_for_day_orders_by_launch_id_asc(db_session):
     """Test that list_for_day orders records by launch_id ASC."""
     squadron = Squadron(id="123 VGS")
     winch = Winch(id=1, registration="EF 34 GH", squadron_id="123 VGS")
-    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS", qualification_level="operator")
+    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
     db_session.add_all([squadron, winch, operator])
     await db_session.commit()
 
     l1 = make_launch(launch_number=100, timestamp=datetime(2026, 6, 6, 9, 0, 0))
-    l2 = make_launch(launch_number=20, timestamp=datetime(2026, 6, 6, 9, 30, 0), remarks=["corrected brought forward"])
+    l2 = make_launch(launch_number=20, timestamp=datetime(2026, 6, 6, 9, 30, 0))
     l3 = make_launch(launch_number=21, timestamp=datetime(2026, 6, 6, 10, 0, 0))
     db_session.add_all([l1, l2, l3])
     await db_session.commit()
@@ -164,13 +136,12 @@ async def test_list_for_day_orders_by_launch_id_asc(db_session):
     results = await LaunchRepository(db_session).list_for_day(1, date(2026, 6, 6))
     assert len(results) == 3
     assert [r.launch_id for r in results] == sorted([r.launch_id for r in results])
-    assert results[1].remarks == ["corrected brought forward"]
     assert results[1].launch_number == 20
 
 
 @pytest.mark.asyncio
 async def test_list_for_day_returns_plain_launches(db_session):
-    db_session.add(make_launch(launch_id=1, launch_number=8, remarks=["PLF"], repairs=[asdict(ROPE)]))
+    db_session.add(make_launch(launch_id=1, launch_number=8))
     await db_session.commit()
 
     assert await LaunchRepository(db_session).list_for_day(1, date(2026, 6, 6)) == [PLAIN]
@@ -208,7 +179,7 @@ async def test_next_day_brought_forward_with_correction(db_session):
     """Test last_number_before reflects the latest correction before current_day."""
     squadron = Squadron(id="123 VGS")
     winch = Winch(id=1, registration="EF 34 GH", squadron_id="123 VGS")
-    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS", qualification_level="operator")
+    operator = Operator(service_no="12345678", auth_subject="oid1", name="Op", squadron_id="123 VGS")
     db_session.add_all([squadron, winch, operator])
 
     # Day 1: normal launch 10, then downward correction to 5
@@ -217,7 +188,6 @@ async def test_next_day_brought_forward_with_correction(db_session):
         launch_number=5,
         timestamp=datetime(2026, 6, 5, 10, 0, 0),
         drum="left",
-        remarks=["corrected brought forward"],
     )
     db_session.add_all([l1, c1])
     await db_session.commit()

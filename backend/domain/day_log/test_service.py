@@ -31,7 +31,7 @@ STEPS = {
 
 
 def operator(service_no: str, squadron_id: str) -> Operator:
-    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id, qualification_level="operator")
+    return Operator(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
 def so_far(*types: str, hours: float | None = 100.5) -> list[DayLog]:
@@ -214,7 +214,7 @@ async def test_finish_hours_must_be_greater_than_the_inspections(inspected, fini
 
 def correction(drum: str, number: int) -> NewLaunch:
     return NewLaunch(launch_number=number, squadron_id=SQN_A, winch_id=1, drum=drum,
-                     timestamp=datetime(2026, 6, 5, 23, 59, 59), operator_sn="OP-A", remarks=["corrected brought forward"])
+                     timestamp=datetime(2026, 6, 5, 23, 59, 59), operator_sn="OP-A")
 
 
 @pytest.mark.asyncio

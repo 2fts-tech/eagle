@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Integer, TIMESTAMP, Enum, Index, ForeignKey, text
+from sqlalchemy import Integer, TIMESTAMP, Enum, Index, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime
 
@@ -24,8 +24,6 @@ class Launch(Base):
     drum: Mapped[str] = mapped_column(Enum('left', 'right'), nullable=False)
     timestamp: Mapped[datetime | None] = mapped_column(TIMESTAMP, nullable=True)
     operator_sn: Mapped[str] = mapped_column(ForeignKey("operators.service_no"), nullable=False)
-    remarks: Mapped[list[str]] = mapped_column(JSON, nullable=False, server_default=text("(JSON_ARRAY())"))
-    repairs: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False, server_default=text("(JSON_ARRAY())"))
 
     squadron: Mapped["Squadron"] = relationship()
     winch: Mapped["Winch"] = relationship()

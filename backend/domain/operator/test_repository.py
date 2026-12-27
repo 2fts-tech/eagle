@@ -7,24 +7,23 @@ from domain.operator import entities
 from domain.operator.repository import OperatorRepository
 from domain.operator.model import Operator
 
-JANE = entities.Operator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS", qualification_level="operator")
+JANE = entities.Operator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
 NEW_JANE = entities.NewOperator(
-    service_no="OP-1", auth_subject="user_1", name="Jane Smith", squadron_id="A VGS", qualification_level="operator",
+    service_no="OP-1", auth_subject="user_1", name="Jane Smith", squadron_id="A VGS",
 )
 
 
 async def saved_operators(db_session) -> list[tuple]:
     """The rows in the database, not the objects this session already holds."""
     return [tuple(row) for row in await db_session.execute(
-        select(Operator.service_no, Operator.auth_subject, Operator.name, Operator.squadron_id,
-               Operator.qualification_level).order_by(Operator.service_no)
+        select(Operator.service_no, Operator.auth_subject, Operator.name, Operator.squadron_id).order_by(Operator.service_no)
     )]
 
 
 @pytest.mark.asyncio
 async def test_add_saves_the_operator_and_returns_it(db_session):
     assert await OperatorRepository(db_session).add(NEW_JANE) == JANE
-    assert await saved_operators(db_session) == [("OP-1", "user_1", "Jane Smith", "A VGS", "operator")]
+    assert await saved_operators(db_session) == [("OP-1", "user_1", "Jane Smith", "A VGS")]
 
 
 @pytest.mark.asyncio
@@ -54,8 +53,8 @@ async def test_update_identity_changes_only_that_operators_name_and_squadron(db_
     await operators.update_identity("OP-1", name="Jane Jones", squadron_id="B VGS")
 
     assert await saved_operators(db_session) == [
-        ("OP-1", "user_1", "Jane Jones", "B VGS", "operator"),
-        ("OP-2", "user_2", "Jane Smith", "A VGS", "operator"),
+        ("OP-1", "user_1", "Jane Jones", "B VGS"),
+        ("OP-2", "user_2", "Jane Smith", "A VGS"),
     ]
 
 

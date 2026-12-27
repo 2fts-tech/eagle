@@ -67,7 +67,6 @@ class DayLogService:
                 drum=drum,
                 timestamp=last_night,
                 operator_sn=principal.operator_sn,
-                remarks=["corrected brought forward"],
             ))
 
     async def _sign_on(self, repos: Repos, principal: Principal, winch_id: int, payload: SignOnCreate) -> None:

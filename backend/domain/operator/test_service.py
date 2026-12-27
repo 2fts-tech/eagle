@@ -10,9 +10,9 @@ from domain.operator.identity import ClerkOperator
 from domain.operator.service import OperatorService
 
 PROFILE = ClerkOperator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
-JANE = Operator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS", qualification_level="operator")
+JANE = Operator(service_no="OP-1", name="Jane Smith", squadron_id="A VGS")
 NEW_JANE = NewOperator(
-    service_no="OP-1", auth_subject="user_1", name="Jane Smith", squadron_id="A VGS", qualification_level="operator",
+    service_no="OP-1", auth_subject="user_1", name="Jane Smith", squadron_id="A VGS",
 )
 
 

@@ -15,6 +15,9 @@ class Operator(Base):
     auth_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     squadron_id: Mapped[str] = mapped_column(ForeignKey("squadrons.id"), nullable=False)
-    qualification_level: Mapped[str] = mapped_column(Enum('trainee', 'operator', 'instructor', 'examiner'), nullable=False)
+    # Nothing uses it, but MySQL will not save a row without it.
+    qualification_level: Mapped[str] = mapped_column(
+        Enum('trainee', 'operator', 'instructor', 'examiner'), nullable=False, default='operator'
+    )
 
     squadron: Mapped["Squadron"] = relationship()

@@ -42,7 +42,6 @@ class OperatorService:
                 auth_subject=subject,
                 name=profile.name,
                 squadron_id=profile.squadron_id,
-                qualification_level="operator",
             ))
         if linked.service_no != profile.service_no:
             raise Forbidden("Provider operator number does not match the linked identity")

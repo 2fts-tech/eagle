@@ -1,15 +1,8 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 Drum = Literal["left", "right"]
-
-
-@dataclass(frozen=True)
-class Repair:
-    text: str
-    worker_sn: str
-    supervisor_sn: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -20,8 +13,6 @@ class NewLaunch:
     drum: Drum
     timestamp: datetime | None
     operator_sn: str
-    remarks: list[str] = field(default_factory=list)
-    repairs: list[Repair] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)

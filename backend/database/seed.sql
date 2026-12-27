@@ -23,11 +23,11 @@ INSERT INTO operators (service_no, auth_subject, name, squadron_id, qualificatio
 
 -- 4. POPULATE LAUNCHES
 -- (The launch_id column will auto-increment automatically)
-INSERT INTO launches (launch_number, winch_id, drum, `timestamp`, squadron_id, remarks, operator_sn) VALUES 
-(1, 1, 'left', '2026-06-06 09:15:00', '123vgs', '["PLF"]', 'SGT-2005'),
-(1, 1, 'right', '2026-06-06 09:30:00', '123vgs', '[]', 'OFF-1002'),
-(2, 1, 'left', '2026-06-06 10:05:00', '123vgs', '[]', 'OFF-1002'),
-(1, 3, 'right', '2026-06-06 11:00:00', '231vgs', '[]', 'OFF-4001');
+INSERT INTO launches (launch_number, winch_id, drum, `timestamp`, squadron_id, operator_sn) VALUES 
+(1, 1, 'left', '2026-06-06 09:15:00', '123vgs', 'SGT-2005'),
+(1, 1, 'right', '2026-06-06 09:30:00', '123vgs', 'OFF-1002'),
+(2, 1, 'left', '2026-06-06 10:05:00', '123vgs', 'OFF-1002'),
+(1, 3, 'right', '2026-06-06 11:00:00', '231vgs', 'OFF-4001');
 
 -- 5. POPULATE DAY_LOG
 -- (The id column will auto-increment automatically)

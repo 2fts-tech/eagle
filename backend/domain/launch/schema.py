@@ -1,6 +1,6 @@
 from typing import Annotated
 from pydantic import BaseModel, StringConstraints
-from core.schemas import ORMModel, UtcDatetime
+from core.schemas import UtcDatetime
 from domain.launch.entities import Drum, Launch
 
 class LaunchCreate(BaseModel):
@@ -17,7 +17,7 @@ class RepairCreate(RemarkCreate):
     worker_sn: str
     supervisor_sn: str
 
-class RepairView(ORMModel):
+class RepairView(BaseModel):
     text: str
     worker_sn: str
     supervisor_sn: str
@@ -30,8 +30,9 @@ class LaunchView(BaseModel):
     is_burn: bool
     launched_at: UtcDatetime
     driver_sn: str
-    remarks: list[str]
-    repairs: list[RepairView]
+    # Always empty until #156 saves them.
+    remarks: list[str] = []
+    repairs: list[RepairView] = []
 
     @classmethod
     def of(cls, launch: Launch) -> "LaunchView":
@@ -41,6 +42,4 @@ class LaunchView(BaseModel):
             is_burn=launch.is_burn,
             launched_at=launch.timestamp,
             driver_sn=launch.operator_sn,
-            remarks=launch.remarks,
-            repairs=launch.repairs,
         )

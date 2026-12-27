@@ -54,7 +54,7 @@ async def world(db_session):
     now = datetime.now(timezone.utc)
     db_session.add_all([Squadron(id=SQN_A), Squadron(id=SQN_B), Winch(id=WINCH, registration="W1", squadron_id=SQN_A)])
     db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=sqn, qualification_level="operator")
+        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=sqn)
         for sn, sqn in [("OP-A", SQN_A), ("OP-A2", SQN_A), ("OP-B", SQN_B)]
     ])
     # Today's inspection and cable check, so requests get as far as the permission checks.

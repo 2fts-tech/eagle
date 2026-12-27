@@ -48,13 +48,8 @@ async def seeded(db_session):
         Winch(id=OTHER_WINCH, registration="Winch 1461", squadron_id=SQN),
     ])
     db_session.add_all([
-        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=SQN, qualification_level=level)
-        for sn, level in [
-            (INSTRUCTOR, "instructor"),
-            (OTHER_INSTRUCTOR, "instructor"),
-            (TRAINEE, "trainee"),
-            (OTHER_TRAINEE, "trainee"),
-        ]
+        Operator(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=SQN)
+        for sn in (INSTRUCTOR, OTHER_INSTRUCTOR, TRAINEE, OTHER_TRAINEE)
     ])
     now = _now()
     db_session.add_all([

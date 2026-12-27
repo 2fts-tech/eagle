@@ -55,5 +55,4 @@ class ResetService:
                     drum=drum,
                     timestamp=reset_day,
                     operator_sn=operator_sn,
-                    remarks=["development reset brought forward"],
                 ))
