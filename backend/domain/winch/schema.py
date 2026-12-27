@@ -43,7 +43,6 @@ class Today(BaseModel):
     finish_hours: float | None
     cable_check_signed: bool
     signed_on: SignedOn | None
-    crew: list[Person]
     launches: TodayLaunches
 
 

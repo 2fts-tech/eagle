@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
@@ -125,7 +125,6 @@ describe('WinchTab', () => {
     it.each([
         ['Sign DI', 'Signing...', makeToday({stage: 'inspection'}), 'Retrieve data from cloud', postInspection],
         ['Sign Cable Check', 'Signing...', makeToday({cable_check_signed: false}), null, postCableCheck],
-        ['Confirm', 'Confirm', makeToday(), '+ Add trainee', postSignOn],
     ] as const)('disables %s while it is being sent', async (button, sending, today, first, post) => {
         await openTab(today);
         if (first) await press(first);
@@ -317,26 +316,14 @@ describe('WinchTab', () => {
         expect(postLaunchToDb).toHaveBeenLastCalledWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP1'});
     });
 
-    it('changes the trainee, and shows the service number of one who has left', async () => {
-        await openTab(makeToday({signed_on: {operator: JONES, trainee: {service_no: 'GONE', name: 'GONE'}}}));
-        await press('Change trainee (GONE)');
-        fireEvent.mouseDown(screen.getAllByRole('combobox', {hidden: true}).at(-1)!);
-        const options = within(screen.getByRole('listbox'));
-        expect(options.queryByText('Geronimo Jones')).not.toBeInTheDocument();
-        fireEvent.click(options.getByText('Charlie Bloggs'));
-        vi.mocked(postSignOn).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
+    it('shows the trainee info only when there is a trainee', async () => {
+        await openTab(makeToday({cable_check_signed: false}));
+        expect(screen.queryByText('Trainee info')).not.toBeInTheDocument();
+        vi.mocked(postCableCheck).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
 
-        await press('Confirm');
+        await press('Sign Cable Check');
 
-        expect(postSignOn).toHaveBeenCalledExactlyOnceWith(1, 'OP2');
-        expect(screen.getByRole('button', {name: 'Change trainee (Charlie Bloggs)', hidden: true})).toBeInTheDocument();
-    });
-
-    it('lets the operator carry out a repair', async () => {
-        await openTab(makeToday());
-
-        fireEvent.mouseDown(screen.getAllByRole('combobox', {hidden: true})[0]);
-
-        expect(within(screen.getByRole('listbox')).getByText('Geronimo Jones')).toBeInTheDocument();
+        expect(screen.getByText('Trainee info')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Charlie Bloggs', hidden: true})).toBeInTheDocument();
     });
 });

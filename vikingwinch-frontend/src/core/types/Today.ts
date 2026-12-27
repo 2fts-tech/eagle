@@ -53,6 +53,5 @@ export interface Today {
     finish_hours: number | null;
     cable_check_signed: boolean;
     signed_on: SignedOn | null;
-    crew: Person[];
     launches: DrumLaunches;
 }

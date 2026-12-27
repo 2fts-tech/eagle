@@ -16,7 +16,6 @@ import {RemarksRepairsPanel} from '../features/remarks-repairs/components/Remark
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
 import {TraineeWing} from '../features/trainee-ops/components/TraineeWing.tsx';
-import {TraineeAssignmentPanel} from '../features/trainee-ops/components/TraineeAssignmentPanel.tsx';
 import {DailyInspectionPanel} from '../features/winch-ops/components/DailyInspectionPanel';
 import {appBackgroundSx, wingDockSx} from '../themes/styles.ts';
 
@@ -31,7 +30,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {derived} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {reload, isSaving, signInspection, recordSignOn, recordCableCheck} = useDayOps();
+    const {reload, isSaving, signInspection, recordCableCheck} = useDayOps();
     const [wingOpen, setWingOpen] = useState(false);
     const trainee = today.signed_on?.trainee ?? null;
 
@@ -45,7 +44,7 @@ const StageScreen = ({today}: { today: Today }) => {
                 />
             );
         case 'sign_on':
-            return <SignOnPanel signedOn={today.signed_on} crew={today.crew}/>;
+            return <SignOnPanel signedOn={today.signed_on}/>;
         case 'launch':
             return (
                 <Box sx={{position: 'relative', width: '100%', maxWidth: 540}}>
@@ -54,31 +53,25 @@ const StageScreen = ({today}: { today: Today }) => {
                         isSigningCableCheck={isSaving}
                         onSignCableCheck={recordCableCheck}
                     >
-                        <RemarksRepairsPanel winchId={winchId} onRefused={reload} crew={today.crew} derived={derived}/>
+                        <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
                         <FinishDayPanel diHours={today.inspection_hours}/>
                     </LaunchPanel>
-                    <Box sx={wingDockSx}>
-                        <TraineeWing
-                            open={wingOpen}
-                            onToggle={() => setWingOpen(o => !o)}
-                            isLoading={false}
-                            squadron={squadronId}
-                            operatorSn={operatorSn}
-                            operatorName={today.signed_on?.operator.name ?? operatorSn}
-                            traineeSn={trainee?.service_no ?? null}
-                            traineeName={trainee?.name}
-                            ActiveDriverSn={activeLauncherSn}
-                            setActiveDriver={setActiveLauncher}
-                        >
-                            <TraineeAssignmentPanel
-                                isLoading={isSaving}
-                                recordSignOn={recordSignOn}
-                                crew={today.crew}
+                    {trainee && (
+                        <Box sx={wingDockSx}>
+                            <TraineeWing
+                                open={wingOpen}
+                                onToggle={() => setWingOpen(o => !o)}
+                                isLoading={false}
+                                squadron={squadronId}
                                 operatorSn={operatorSn}
-                                trainee={trainee}
+                                operatorName={today.signed_on?.operator.name ?? operatorSn}
+                                traineeSn={trainee.service_no}
+                                traineeName={trainee.name}
+                                ActiveDriverSn={activeLauncherSn}
+                                setActiveDriver={setActiveLauncher}
                             />
-                        </TraineeWing>
-                    </Box>
+                        </Box>
+                    )}
                 </Box>
             );
         case 'finished':

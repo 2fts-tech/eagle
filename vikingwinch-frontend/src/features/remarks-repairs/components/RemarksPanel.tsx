@@ -27,7 +27,7 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, onRefused, 
         if (!remark.trim() || !targetRecord) return;
 
         if (remark.toLowerCase().startsWith('repair')) {
-            setLocalError('Repairs should be logged in the Repairs tab');
+            setLocalError('Repairs cannot be recorded in the app yet');
             return;
         }
 

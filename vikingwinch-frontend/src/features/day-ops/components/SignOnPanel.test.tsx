@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {SignOnPanel} from './SignOnPanel.tsx';
 import {BLOGGS, JONES} from '../../../test/today';
@@ -12,14 +12,7 @@ vi.mock('../../../app/hooks/useSessionIdentity.ts', () => ({
 }));
 vi.mock('../hooks/useDayOps.ts', () => ({useDayOps: () => ({recordSignOn, isSaving})}));
 
-const renderPanel = (signedOn: SignedOn | null = null) => render(<SignOnPanel signedOn={signedOn} crew={[JONES, BLOGGS]}/>);
-const signOn = async () => {
-    await act(async () => { fireEvent.click(screen.getByRole('button', {name: /Walkaround complete/})); });
-};
-const openTrainees = () => {
-    fireEvent.mouseDown(screen.getByRole('combobox'));
-    return within(screen.getByRole('listbox'));
-};
+const renderPanel = (signedOn: SignedOn | null = null) => render(<SignOnPanel signedOn={signedOn}/>);
 
 describe('SignOnPanel', () => {
     beforeEach(() => {
@@ -40,28 +33,19 @@ describe('SignOnPanel', () => {
         expect(screen.getByText(text)).toBeInTheDocument();
     });
 
-    it('offers everyone but the operator as the trainee', () => {
+    it('signs on without asking for a trainee', async () => {
         renderPanel();
+        expect(screen.queryByText(/trainee/i)).not.toBeInTheDocument();
 
-        const options = openTrainees().getAllByRole('option').map(option => option.textContent);
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: /Walkaround complete/})); });
 
-        expect(options).toEqual(['— None —', 'Charlie Bloggs']);
+        expect(recordSignOn).toHaveBeenCalledExactlyOnceWith(null);
     });
 
-    it.each([['no trainee', null], ['the chosen trainee', 'OP2']])('signs on with %s', async (_name, trainee) => {
-        renderPanel();
-        if (trainee) fireEvent.click(openTrainees().getByText('Charlie Bloggs'));
-
-        await signOn();
-
-        expect(recordSignOn).toHaveBeenCalledExactlyOnceWith(trainee);
-    });
-
-    it('disables the button and the trainee list while signing on', () => {
+    it('disables the button while signing on', () => {
         isSaving = true;
         renderPanel();
 
         expect(screen.getByRole('button', {name: /Walkaround complete/})).toBeDisabled();
-        expect(screen.getByRole('combobox')).toHaveAttribute('aria-disabled', 'true');
     });
 });

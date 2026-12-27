@@ -104,13 +104,13 @@ describe('RemarksPanel', () => {
         expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
     });
 
-    it('sends repairs to the Repairs tab instead', async () => {
+    it('refuses a repair, which has to name who supervised it', async () => {
         renderPanel();
         type('Repair: broken cable');
 
         await submit();
 
         expect(postRemark).not.toHaveBeenCalled();
-        expect(screen.getByText('Repairs should be logged in the Repairs tab')).toBeInTheDocument();
+        expect(screen.getByText('Repairs cannot be recorded in the app yet')).toBeInTheDocument();
     });
 });

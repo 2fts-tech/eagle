@@ -198,7 +198,6 @@ async def test_today_has_everything_a_winch_tab_shows(world):
         "finish_hours": None,
         "cable_check_signed": True,
         "signed_on": {"operator": ANN, "trainee": AMY},
-        "crew": [ANN, AMY],
         "launches": {
             "left": [
                 {"id": "2", "number": 3157, "is_burn": False, "launched_at": f"{today}T09:15:00Z",
@@ -227,7 +226,6 @@ async def test_today_on_a_winch_that_has_never_been_used(world):
         "finish_hours": None,
         "cable_check_signed": False,
         "signed_on": None,
-        "crew": [ANN, AMY],
         "launches": {"left": [], "right": []},
     })
 
@@ -281,7 +279,6 @@ async def test_each_step_moves_the_day_on(world):
         "finish_hours": None,
         "cable_check_signed": False,
         "signed_on": None,
-        "crew": [ANN, AMY],
         "launches": {"left": [], "right": []},
     }
     assert inspected.json() == before

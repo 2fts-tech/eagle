@@ -6,7 +6,6 @@ import {traineeWingSx, traineeWingWidth, wingPanel, wingPanelButton} from "../..
 
 
 interface TraineeWingProps {
-    children?: React.ReactNode;
     open: boolean;
     onToggle: () => void;
     isLoading: boolean;
@@ -28,7 +27,6 @@ export const TraineeWing: React.FC<TraineeWingProps> = ({
                                                             traineeName,
                                                             ActiveDriverSn,
                                                             setActiveDriver,
-children,
                                                         }) => {
     return (
         <Box
@@ -70,7 +68,6 @@ children,
                                 value={ActiveDriverSn}
                                 onChange={setActiveDriver}
                             />
-                            {children}
                         </Stack>
                     </Box>
                 </Box>

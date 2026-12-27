@@ -9,14 +9,14 @@ describe('RemarksRepairsPanel', () => {
         rightLastRecord: {id: '2'},
     };
 
-    it('renders Remarks and Repairs toggle buttons', () => {
-        render(<RemarksRepairsPanel winchId={7} onRefused={vi.fn()} derived={mockDerived} crew={[]} />);
+    it('offers remarks and not repairs', () => {
+        render(<RemarksRepairsPanel winchId={7} onRefused={vi.fn()} derived={mockDerived} />);
         expect(screen.getByRole('button', { name: /Remarks/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Repairs/i })).toBeInTheDocument();
+        expect(screen.queryByText(/Repair/)).not.toBeInTheDocument();
     });
 
     it('toggles Remarks panel', () => {
-        render(<RemarksRepairsPanel winchId={7} onRefused={vi.fn()} derived={mockDerived} crew={[]} />);
+        render(<RemarksRepairsPanel winchId={7} onRefused={vi.fn()} derived={mockDerived} />);
         
         // Starts with no panel showing
         expect(screen.getByPlaceholderText('Enter launch remarks...')).not.toBeVisible();
@@ -31,16 +31,5 @@ describe('RemarksRepairsPanel', () => {
         
         // Panel should be hidden
         expect(screen.getByText('Launch remarks')).not.toBeVisible();
-    });
-
-    it('toggles Repairs panel', () => {
-        render(<RemarksRepairsPanel winchId={7} onRefused={vi.fn()} derived={mockDerived} crew={[]} />);
-        
-        expect(screen.getByText('Repair details')).not.toBeVisible();
-
-        // Open Repairs
-        fireEvent.click(screen.getByRole('button', { name: /Repairs/i }));
-        
-        expect(screen.getByText('Repair details')).toBeVisible();
     });
 });

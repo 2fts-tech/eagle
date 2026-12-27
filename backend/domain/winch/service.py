@@ -102,8 +102,7 @@ class WinchService:
         day = self._now().date()
         progress = DayProgress(await repos.day_logs.list_for_day(winch_id, day))
         launches = await repos.launches.list_for_day(winch_id, day)
-        crew = await repos.operators.list_for_squadron(winch.squadron_id)
-        person = _find_people(crew)
+        person = _find_people(await repos.operators.list_for_squadron(winch.squadron_id))
         sign_on = progress.sign_on
 
         def on_drum(drum: Drum) -> list[LaunchView]:
@@ -124,6 +123,5 @@ class WinchService:
             signed_on=sign_on and SignedOn(
                 operator=person(sign_on.operator_sn), trainee=person(sign_on.trainee) if sign_on.trainee else None
             ),
-            crew=crew,
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
         )

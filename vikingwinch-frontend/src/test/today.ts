@@ -24,7 +24,6 @@ export const makeToday = (overrides: Partial<Today> = {}): Today => ({
     finish_hours: null,
     cable_check_signed: true,
     signed_on: {operator: JONES, trainee: null},
-    crew: [JONES, BLOGGS],
     launches: {left: [], right: []},
     ...overrides,
 });

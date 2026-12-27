@@ -99,4 +99,3 @@ async def test_today_shows_whoever_was_saved_as_the_trainee(saved, trainee, repo
     assert today.signed_on.model_dump() == {
         "operator": {"service_no": "OP-A", "name": "Jane Smith"}, "trainee": trainee,
     }
-    assert [person.service_no for person in today.crew] == ["OP-A"]
