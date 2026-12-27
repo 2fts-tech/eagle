@@ -17,10 +17,11 @@ end
 
 cd backend
 echo "Loading squadrons, winches and sample users..."
-uv run python seed.py database/seed.json; or exit 1
+# The real ones go first, because a winch that is already saved is left alone.
 if test -f database/real_seed.json
     uv run python seed.py database/real_seed.json; or exit 1
 end
+uv run python seed.py database/seed.json; or exit 1
 
 echo "Starting Backend API in the background..."
 uv run uvicorn main:app &
