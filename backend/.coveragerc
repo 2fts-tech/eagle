@@ -1,7 +1,4 @@
 [run]
 source = .
-# Database calls run on greenlets. Without this, coverage stops counting a
-# function after its first query.
-concurrency = greenlet, thread
 omit =
     tests/*

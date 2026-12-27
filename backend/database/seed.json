@@ -1,0 +1,18 @@
+{
+  "squadrons": ["123vgs", "231vgs", "321vgs", "testvgs"],
+  "winches": {
+    "1": {"registration": "G-WNC1", "squadron_id": "123vgs", "counters": {"left": 2, "right": 1, "hours": 6.2}},
+    "2": {"registration": "G-WNC2", "squadron_id": "123vgs"},
+    "3": {"registration": "G-WNC3", "squadron_id": "231vgs", "counters": {"right": 1}},
+    "4": {"registration": "G-WNC4", "squadron_id": "321vgs"},
+    "101": {"registration": "TEST-1", "squadron_id": "testvgs"},
+    "102": {"registration": "TEST-2", "squadron_id": "testvgs"}
+  },
+  "users": {
+    "OFF-1001": {"name": "Joe Bloggs", "squadron_id": "123vgs", "auth_subject": "user_joe_bloggs"},
+    "OFF-1002": {"name": "Sarah Jenkins", "squadron_id": "123vgs", "auth_subject": "user_sarah_jenkins"},
+    "SGT-2005": {"name": "David Miller", "squadron_id": "123vgs", "auth_subject": "user_david_miller"},
+    "CDT-3042": {"name": "Emily Clack", "squadron_id": "123vgs", "auth_subject": "user_emily_clack"},
+    "OFF-4001": {"name": "John Smith", "squadron_id": "321vgs", "auth_subject": "user_john_smith"}
+  }
+}

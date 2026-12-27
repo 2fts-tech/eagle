@@ -22,5 +22,8 @@ class WinchRepository:
         # Firestore sorts IDs as text, which puts 10 before 9.
         return sorted(winches, key=lambda winch: winch.id)
 
+    async def add(self, winch: Winch) -> None:
+        self._tx.create(self._client.document("winches", str(winch.id)), to_document(winch, "id"))
+
     async def save_counters(self, winch_id: int, counters: Counters) -> None:
         self._tx.update(self._client.document("winches", str(winch_id)), {"counters": to_document(counters)})

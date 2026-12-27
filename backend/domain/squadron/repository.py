@@ -12,3 +12,6 @@ class SquadronRepository:
         if not is_usable_id(squadron_id):
             return False
         return (await self._client.document("squadrons", squadron_id).get(transaction=self._tx)).exists
+
+    async def add(self, squadron_id: str) -> None:
+        self._tx.create(self._client.document("squadrons", squadron_id), {})

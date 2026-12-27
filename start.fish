@@ -1,30 +1,26 @@
 #!/usr/bin/env fish
 set -l repo_root ~/PycharmProjects/vikingwinch
-set -l max_wait 30
-set -l waited 0
-
 cd $repo_root
-echo "Starting database and backend containers..."
-docker compose up -d --remove-orphans
 
-echo "Waiting for MySQL to accept connections..."
-while test $waited -lt $max_wait
-    if docker exec vgs_mysql_mock mysqladmin ping -h 127.0.0.1 --silent 2>/dev/null
-        echo "MySQL is ready."
-        break
-    end
-    sleep 1
-    set waited (math $waited + 1)
-end
+# Set here, not left to .env, so that the sample data can never go to a real database.
+set -gx GOOGLE_CLOUD_PROJECT demo-eagle
+set -gx FIRESTORE_EMULATOR_HOST 127.0.0.1:8080
 
-if test $waited -ge $max_wait
-    echo "MySQL did not become ready within $max_wait seconds — check 'docker logs vgs_mysql_mock'."
+# Only the database runs in Docker: the API runs locally under uvicorn below, so the
+# backend container must not hold port 8000.
+echo "Starting the database..."
+docker compose stop backend 2>/dev/null
+if not docker compose up -d --wait --remove-orphans firestore
+    echo "The database did not start — check 'docker logs vgs_firestore'."
     exit 1
 end
 
 cd backend
-echo "Applying migrations..."
-uv run alembic upgrade head
+echo "Loading squadrons, winches and sample users..."
+uv run python seed.py database/seed.json; or exit 1
+if test -f database/real_seed.json
+    uv run python seed.py database/real_seed.json; or exit 1
+end
 
 echo "Starting Backend API in the background..."
 uv run uvicorn main:app &
