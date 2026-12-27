@@ -25,15 +25,23 @@ class LaunchService:
         self._authz = AuthorizationService()
 
     async def create_launch(self, principal: Principal, winch_id: int, payload: LaunchCreate) -> Launch:
-        return await self._tx.run(lambda repos: self._create_launch(repos, principal, winch_id, payload))
+        launch_id = uuid4().hex  # made here so that it stays the same if the transaction runs again
+        return await self._tx.run(lambda repos: self._create_launch(repos, principal, winch_id, launch_id, payload))
 
     async def undo(self, principal: Principal, winch_id: int, launch_id: str) -> None:
         await self._tx.run(lambda repos: self._undo(repos, principal, winch_id, launch_id))
 
-    async def _create_launch(self, repos: Repos, principal: Principal, winch_id: int, payload: LaunchCreate) -> Launch:
+    async def _create_launch(
+        self, repos: Repos, principal: Principal, winch_id: int, launch_id: str, payload: LaunchCreate
+    ) -> Launch:
         winch = await self._authz.winch(repos, principal, winch_id)
         now = self._now()
         day = await repos.days.get(winch.id, now.date())
+        # If a save's reply is lost, this runs again although the launch has been saved.
+        for launch in day.launches if day else ():
+            if launch.id == launch_id:
+                return launch
+
         progress = DayProgress(day)
         await self._authz.launch_operator(repos, principal, payload.driver_sn, progress.sign_on)
         if progress.finish:
@@ -46,7 +54,7 @@ class LaunchService:
         if day.launches:
             now = max(now, day.launches[-1].launched_at + timedelta(microseconds=1))
         launch = Launch(
-            id=uuid4().hex,
+            id=launch_id,
             number=None if payload.is_burn else (getattr(winch.counters, payload.drum) or 0) + 1,
             drum=payload.drum,
             launched_at=now,

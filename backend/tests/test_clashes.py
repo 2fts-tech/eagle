@@ -16,12 +16,13 @@ from google.cloud.firestore import AsyncClient, FieldFilter
 from conftest import save_world
 from core.errors import Conflict, DatabaseUnavailable, Forbidden
 from core.principal import Principal
-from database.firestore import PROJECT
+from database.firestore import PROJECT, TransactionRunner
 from domain.day_log.entities import Day
 from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
 from domain.day_log.service import DayLogService
 from domain.launch.schema import LaunchCreate
 from domain.launch.service import LaunchService
+from domain.repositories import Repos
 from domain.user.identity import ClerkProfile
 from domain.user.service import UserService
 from domain.winch.entities import Winch
@@ -109,6 +110,8 @@ def assert_numbers_are_right(winch: Winch, day: Day) -> None:
 async def test_twenty_launches_on_one_drum(new_world):
     world = await new_world()
     await world.open_day()
+    # On a slow emulator, the usual 8 seconds can pass before any of the twenty is saved.
+    world.launches = LaunchService(TransactionRunner(Repos, time_limit=60))
 
     results = await at_once(*(world.launch() for _ in range(20)))
 
@@ -152,6 +155,31 @@ async def test_a_launch_and_an_undo(new_world):
         winch, day = await world.saved()
         assert len(day.launches) == (1 if undone is None else 2)
         assert_numbers_are_right(winch, day)
+
+
+class LosesTheReply:
+    """If a save goes through but the reply is lost, Google's library sends it again, is refused, and starts over."""
+
+    def __init__(self, runner):
+        self._runner = runner
+
+    async def run(self, fn):
+        await self._runner.run(fn)
+        return await self._runner.run(fn)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_burn", [False, True])
+async def test_a_launch_whose_reply_is_lost_is_saved_once(is_burn, new_world):
+    world = await new_world()
+    await world.open_day()
+    world.launches = LaunchService(LosesTheReply(world.runner))
+
+    launch = await world.launch(is_burn)
+
+    winch, day = await world.saved()
+    assert day.launches == [launch]
+    assert winch.counters.left == (10 if is_burn else 11)
 
 
 @pytest.mark.asyncio
