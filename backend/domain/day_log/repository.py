@@ -1,5 +1,5 @@
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, time
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,23 +13,11 @@ class DayLogRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def current_sign_on(self, winch_id: int, day: date) -> DayLog | None:
-        """The latest sign-on to the winch on `day`, by any operator.
-
-        Each sign-on takes the winch over: it replaces the previous operator and
-        trainee, whoever signed on before.
-        """
-        row = await self._session.scalar(
-            select(Day_Log)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == "sign_on", on_day(Day_Log.timestamp, day))
-            .order_by(Day_Log.timestamp.desc(), Day_Log.id.desc())
-            .limit(1)
-        )
-        return row and row.to_entity(DayLog)
-
     async def list_for_day(self, winch_id: int, day: date) -> list[DayLog]:
         rows = await self._session.scalars(
-            select(Day_Log).where(Day_Log.winch_id == winch_id, on_day(Day_Log.timestamp, day))
+            select(Day_Log)
+            .where(Day_Log.winch_id == winch_id, on_day(Day_Log.timestamp, day))
+            .order_by(Day_Log.timestamp, Day_Log.id)
         )
         return [row.to_entity(DayLog) for row in rows]
 
@@ -39,36 +27,18 @@ class DayLogRepository:
         )
         return [row.to_entity(DayLog) for row in rows]
 
-    async def latest_hours(self, winch_id: int) -> float | None:
+    async def latest_hours_before(self, winch_id: int, day: date) -> float | None:
+        """The hours brought forward into `day`."""
         return await self._session.scalar(
             select(Day_Log.hours)
-            .where(Day_Log.winch_id == winch_id, Day_Log.hours.isnot(None))
-            .order_by(Day_Log.timestamp.desc())
+            .where(
+                Day_Log.winch_id == winch_id,
+                Day_Log.hours.isnot(None),
+                Day_Log.timestamp < datetime.combine(day, time.min),
+            )
+            .order_by(Day_Log.timestamp.desc(), Day_Log.id.desc())
             .limit(1)
         )
-
-    async def latest_inspection(self, winch_id: int, day: date) -> DayLog | None:
-        row = await self._session.scalar(
-            select(Day_Log)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == "di", on_day(Day_Log.timestamp, day))
-            .order_by(Day_Log.timestamp.desc())
-            .limit(1)
-        )
-        return row and row.to_entity(DayLog)
-
-    async def has_cable_check(self, winch_id: int, day: date) -> bool:
-        return await self._has(winch_id, "cable_check", day)
-
-    async def has_finish_day(self, winch_id: int, day: date) -> bool:
-        return await self._has(winch_id, "finish_day", day)
-
-    async def _has(self, winch_id: int, log_type: str, day: date) -> bool:
-        found = await self._session.scalar(
-            select(Day_Log.id)
-            .where(Day_Log.winch_id == winch_id, Day_Log.type == log_type, on_day(Day_Log.timestamp, day))
-            .limit(1)
-        )
-        return found is not None
 
     async def add(self, log: NewDayLog) -> DayLog:
         """Returns the values as given. Reading the row back would lose the time zone."""

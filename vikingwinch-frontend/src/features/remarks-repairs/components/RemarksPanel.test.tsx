@@ -1,162 +1,116 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { RemarksPanel } from './RemarksPanel.tsx';
-import type { DrumLaunchStatus } from '../types';
+import {act, fireEvent, render, screen} from '@testing-library/react';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {RemarksPanel} from './RemarksPanel.tsx';
+import {postRemark} from '../api/remarksClient';
+import {ApiError} from '../../../core/http/fetchClient';
+import {deferred} from '../../../test/deferred';
+import type {DrumLaunchStatus} from '../types';
+
+vi.mock('../api/remarksClient', () => ({postRemark: vi.fn()}));
+
+const onRefused = vi.fn();
+const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: '1'}, rightLastRecord: {id: '2'}};
+
+const renderPanel = (derived = BOTH_DRUMS) => render(<RemarksPanel winchId={7} onRefused={onRefused} derived={derived}/>);
+const field = () => screen.getByPlaceholderText('Enter launch remarks...');
+const type = (value: string) => fireEvent.change(field(), {target: {value}});
+const submit = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', {name: /Submit/})); });
+};
 
 describe('RemarksPanel', () => {
-    const mockAddRemark = vi.fn();
-    const mockDerived: DrumLaunchStatus = {
-        leftLastRecord: { id: 1 },
-        rightLastRecord: { id: 2 },
-    };
-    const mockDerivedEmpty: DrumLaunchStatus = {
-        leftLastRecord: null,
-        rightLastRecord: null,
-    };
-
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(postRemark).mockResolvedValue();
     });
 
-    it('renders RemarksPanel correctly', () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        expect(screen.getByText('Launch remarks')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Enter launch remarks...')).toBeInTheDocument();
+    it('adds the remark to the last launch on the left drum, then clears the text', async () => {
+        renderPanel();
+        type('Late release');
+
+        await submit();
+
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, '1', 'Late release');
+        expect(field()).toHaveValue('');
     });
 
-    it('submits remark when button is clicked', async () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Test remark' },
-        });
+    it('adds the remark to the last launch on the right drum when that is chosen', async () => {
+        renderPanel();
+        type('Late release');
+        fireEvent.click(screen.getByRole('button', {name: /Right/}));
 
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            fireEvent.click(submitButton);
-        });
+        await submit();
 
-        expect(mockAddRemark).toHaveBeenCalledWith('Test remark', 'left');
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, '2', 'Late release');
     });
 
-    it('shows error alert when submission fails', async () => {
-        mockAddRemark.mockRejectedValue(new Error('Test local Error'));
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Test remark' },
-        });
+    it('ignores a second tap while the first remark is being sent', async () => {
+        const reply = deferred();
+        vi.mocked(postRemark).mockReturnValue(reply.promise);
+        renderPanel();
+        type('Late release');
 
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            fireEvent.click(submitButton);
-        });
+        await submit();
+        expect(screen.getByRole('button', {name: 'Submitting...'})).toBeDisabled();
+        await submit();
+        expect(postRemark).toHaveBeenCalledOnce();
 
-        await waitFor(() => {
-            expect(screen.getByText('Test local Error')).toBeInTheDocument();
-        });
+        await act(async () => reply.resolve());
+        type('Another');
+        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
     });
 
-    it('disables submit button and shows text when no launches', () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerivedEmpty} />);
+    it.each([
+        [new Error('Launch not found'), 'Launch not found'],
+        ['not an error', 'Failed to submit remark'],
+    ])('shows why the remark was not saved and keeps the text for another try', async (error, message) => {
+        vi.mocked(postRemark).mockRejectedValueOnce(error);
+        renderPanel();
+        type('Late release');
+
+        await submit();
+        expect(screen.getByText(message)).toBeInTheDocument();
+        expect(field()).toHaveValue('Late release');
+
+        await submit();
+        expect(postRemark).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['loads the day again when the remark is refused', new ApiError(404, 'Launch not found'), 1],
+        ['does not when the server cannot be reached', new TypeError('Failed to fetch'), 0],
+    ])('%s', async (_name, error, times) => {
+        vi.mocked(postRemark).mockRejectedValue(error);
+        renderPanel();
+        type('Late release');
+
+        await submit();
+
+        expect(onRefused).toHaveBeenCalledTimes(times);
+        expect(screen.getByText(error.message)).toBeInTheDocument();
+        expect(field()).toHaveValue('Late release');
+    });
+
+    it('cannot be sent with no launch on the drum or no text', () => {
+        renderPanel({leftLastRecord: null, rightLastRecord: {id: '2'}});
+        type('Late release');
         expect(screen.getByText('No launches yet')).toBeInTheDocument();
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        expect(submitButton).toBeDisabled();
-    });
-    
-    it('catches and swallows error thrown by addRemark', async () => {
-        mockAddRemark.mockRejectedValue(new Error('Add remark failed'));
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Test remark' },
-        });
+        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
 
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            fireEvent.click(submitButton);
-        });
-
-        await waitFor(() => {
-            expect(mockAddRemark).toHaveBeenCalled();
-        });
-        // State remark is not cleared if it throws, so we expect 'Test remark' to still be there
-        expect(screen.getByPlaceholderText('Enter launch remarks...')).toHaveValue('Test remark');
+        fireEvent.click(screen.getByRole('button', {name: /Right/}));
+        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
+        type('  ');
+        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
     });
 
-    it('does not submit if remark is empty', () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        expect(submitButton).toBeDisabled();
-    });
+    it('refuses a repair, which has to name who supervised it', async () => {
+        renderPanel();
+        type('Repair: broken cable');
 
-    it('blocks remarks starting with Repair', async () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Repair: broken cable' },
-        });
+        await submit();
 
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            fireEvent.click(submitButton);
-        });
-
-        expect(mockAddRemark).not.toHaveBeenCalled();
-        expect(screen.getByText('Repairs should be logged in the Repairs tab')).toBeInTheDocument();
-    });
-
-    it('submits remark for right drum', async () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Right remark' },
-        });
-
-        // Click right drum
-        fireEvent.click(screen.getByRole('button', { name: /Right/i }));
-
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            submitButton.removeAttribute('disabled');
-            fireEvent.click(submitButton);
-        });
-
-        expect(mockAddRemark).toHaveBeenCalledWith('Right remark', 'right');
-    });
-
-    it('handles non-Error exception during submit', async () => {
-        mockAddRemark.mockRejectedValue('String Error');
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerived} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Test remark' },
-        });
-
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            submitButton.removeAttribute('disabled');
-            fireEvent.click(submitButton);
-        });
-
-        await waitFor(() => {
-            expect(screen.getByText('Failed to submit remark')).toBeInTheDocument();
-        });
-    });
-
-    it('returns early in handleSubmit if hasLaunches is false', async () => {
-        render(<RemarksPanel addRemark={mockAddRemark} isLoading={false} derived={mockDerivedEmpty} />);
-        
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {
-            target: { value: 'Test remark' },
-        });
-
-        const submitButton = screen.getByRole('button', { name: /Submit Remark/i });
-        await act(async () => {
-            submitButton.removeAttribute('disabled');
-            fireEvent.click(submitButton);
-        });
-
-        expect(mockAddRemark).not.toHaveBeenCalled();
+        expect(postRemark).not.toHaveBeenCalled();
+        expect(screen.getByText('Repairs cannot be recorded in the app yet')).toBeInTheDocument();
     });
 });

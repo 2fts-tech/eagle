@@ -1,16 +1,24 @@
 import { createContext, useContext } from 'react';
+import type { Inspection, Today } from '../../../core/types';
 
 export interface DayOpsContextType {
-    dayFinished: boolean;
-    signedOn: boolean;
-    diCompleted: boolean;
-    lastOperatorSn: string | null;
-    lastTraineeSn: string | null;
-    finishDay: (hours?: number | null) => Promise<void>;
-    recordSignOn: (traineeSn: string | null) => Promise<void>;
-    recordDI: (hours?: number | null) => Promise<void>;
-    recordCableCheck: () => Promise<void>;
-    resetDay: () => void;
+    /** Null until the first load succeeds. A failed reload keeps the last one. */
+    today: Today | null;
+    loadError: string | null;
+    /** Never throws. A failure is in `loadError`. */
+    reload: () => Promise<void>;
+    /** True while a step is being sent. Another one is ignored until then. */
+    isSaving: boolean;
+    /** Why the last step, launch or undo was not saved. */
+    actionError: string | null;
+    clearActionError: () => void;
+    /** Sends a launch or an undo. Never throws. A failure is in `actionError`, and a refusal loads the day again. */
+    saveLaunch: (request: () => Promise<void>) => Promise<void>;
+    /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
+    signInspection: (inspection: Inspection) => Promise<boolean>;
+    recordSignOn: (traineeSn: string | null) => Promise<boolean>;
+    recordCableCheck: () => Promise<boolean>;
+    finishDay: (hours: number) => Promise<boolean>;
 }
 
 export const DayOpsContext = createContext<DayOpsContextType | null>(null);

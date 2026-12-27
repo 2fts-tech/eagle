@@ -7,12 +7,10 @@ launch recording is **pessimistic**:
 
 ```typescript
 // Current implementation in LaunchOpsProvider.tsx (pessimistic wait)
-const executeLaunch = useCallback(async (drum: DrumPosition, burn: boolean = false, traineeSnOverride?: string | null) => {
-    // ... validation ...
-    const response = await postLaunchToDb(payload);
-    const record = toLaunchRecord(response);
-    dispatch({ type: 'RECORD_LAUNCH', payload: { drum, record } });
-}, [...]);
+const executeLaunch = useCallback((drum: DrumPosition, burn: boolean = false) => send(drum, async () => {
+    const launch = await postLaunchToDb(winchId, { drum, is_burn: burn, driver_sn: activeLauncherSn });
+    dispatch({ type: 'RECORD_LAUNCH', payload: { drum, launch } });
+}), [send, winchId, activeLauncherSn]);
 ```
 
 The user interface waits for the network round-trip and backend database
@@ -27,6 +25,11 @@ This document describes:
    on rejection (`launch/rejected`), TypeScript schema requirements, and interaction
    with `undoLaunch`.
 
+The blueprint has not been built, and uses names from before issue #151.
+`LaunchRecord` is now `Launch` in `src/core/types/Today.ts`, `launch_number` is
+`number`, `leftHistory` and `rightHistory` are `left` and `right`, and a launch's
+`id` is a string.
+
 ---
 
 ## 1. Current Pessimistic Flow
@@ -36,21 +39,20 @@ sequenceDiagram
     actor Operator
     participant UI as LaunchPanel / DrumControl
     participant Provider as LaunchOpsProvider
-    participant Backend as Backend API (POST /launches)
+    participant Backend as Backend API (POST /winches/{id}/launches)
     participant Reducer as launchReducer
 
     Operator ->> UI: Click Launch (drum: 'left')
     UI ->> Provider: executeLaunch('left', burn)
     activate Provider
     Note over Provider: Awaits network response before dispatching
-    Provider ->> Backend: postLaunchToDb(payload)
+    Provider ->> Backend: postLaunchToDb(winchId, payload)
     activate Backend
-    Backend -->> Provider: 201 Created (LaunchResponse)
+    Backend -->> Provider: 201 Created (the launch)
     deactivate Backend
-    Provider ->> Provider: record = toLaunchRecord(response)
-    Provider ->> Reducer: dispatch({ type: 'RECORD_LAUNCH', payload: { drum: 'left', record } })
+    Provider ->> Reducer: dispatch({ type: 'RECORD_LAUNCH', payload: { drum: 'left', launch } })
     activate Reducer
-    Reducer -->> Provider: nextState (leftHistory updated)
+    Reducer -->> Provider: nextState (the left drum's launches updated)
     deactivate Reducer
     Provider -->> UI: derived state recalculated (counters incremented)
     deactivate Provider
@@ -72,7 +74,7 @@ sequenceDiagram
     participant UI as LaunchPanel / DrumControl
     participant Provider as LaunchOpsProvider
     participant Reducer as launchReducer
-    participant Backend as Backend API (POST /launches)
+    participant Backend as Backend API (POST /winches/{id}/launches)
 
     Operator ->> UI: Click Launch (drum: 'left')
     UI ->> Provider: executeLaunch('left', burn)
@@ -89,7 +91,7 @@ sequenceDiagram
     Provider -->> UI: Instant UI update (counters increment, pending indicator shown)
 %% Step 2: Background Network Request (clientId consumed)
     Note over Provider, Backend: clientId consumption in network payload
-    Provider ->> Backend: POST /launches { ...payload, client_id: clientId }
+    Provider ->> Backend: POST /winches/{id}/launches { ...payload, client_id: clientId }
     activate Backend
 
     alt Happy Path: Server Confirmation (domain event: launch/confirmed)
@@ -136,9 +138,9 @@ TypeScript reducer actions:
 
 ## Strict TypeScript Schema Extensions
 
-In the current codebase, `LaunchRecord.id` is typed strictly as `number`. To
+When this was written, `LaunchRecord.id` was typed strictly as `number`. To
 support optimistic local records under strict TypeScript mode without unsafe
-type assertions, `LaunchRecord` must be extended:
+type assertions, `LaunchRecord` had to be extended:
 
 ```typescript
 export interface LaunchRecord {
@@ -180,7 +182,7 @@ launch. The optimistic model handles this through one of two coordinated policie
 2. **Immediate Local Rollback & Request Cancellation:**
    If undo is permitted on a pending launch, `undoLaunch` cancels the in-flight
    `fetch` request using an `AbortController.abort()`, dispatches `ROLLBACK_LAUNCH`
-   locally, and avoids issuing a `DELETE /launches/{id}` call to the backend.
+   locally, and avoids issuing a `DELETE /winches/{id}/launches/{launch_id}` call to the backend.
 
 ---
 
@@ -223,7 +225,7 @@ launch. The optimistic model handles this through one of two coordinated policie
 |---|---|---|
 | **Dispatch Timing** | After `postLaunchToDb` resolves | Immediately on user action |
 | **Operator Latency** | 100ms – 1500ms (network dependent) | ~0ms (instantaneous) |
-| **Correlation Key** | Server-generated numeric `id` | Client UUID (`clientId`) transitioning to server `id` |
-| **Failure Recovery** | Nothing dispatched; error caught in UI | Explicit rollback action (`ROLLBACK_LAUNCH`) |
+| **Correlation Key** | Server-generated `id` | Client UUID (`clientId`) transitioning to server `id` |
+| **Failure Recovery** | Nothing dispatched; the error is shown, and a refusal loads the day again | Explicit rollback action (`ROLLBACK_LAUNCH`) |
 | **Reducer Actions** | `RECORD_LAUNCH`, `UNDO_LAUNCH` | `RECORD_LAUNCH`, `CONFIRM_LAUNCH`, `ROLLBACK_LAUNCH` |
-| **Undo Interaction** | Calls `removeLaunchFromDb(record.id)` | Guarded while pending, or cancels in-flight abort controller |
+| **Undo Interaction** | Calls `removeLaunchFromDb(winchId, record.id)` | Guarded while pending, or cancels in-flight abort controller |

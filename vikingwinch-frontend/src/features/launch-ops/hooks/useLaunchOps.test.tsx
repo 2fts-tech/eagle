@@ -5,12 +5,13 @@ import {LaunchOpsProvider} from '../providers/LaunchOpsProvider';
 import {useLaunchOps} from './useLaunchOps';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
 import {postLaunchToDb, removeLaunchFromDb} from '../api/launchClient';
-import type {LaunchResponse} from '../types';
+import type {DrumLaunches, Launch} from '../../../core/types';
+import {deferred} from '../../../test/deferred';
+import {makeLaunch} from '../../../test/today';
 
 vi.mock('../api/launchClient', () => ({
     postLaunchToDb: vi.fn(),
     removeLaunchFromDb: vi.fn(),
-    getLaunches: vi.fn(),
 }));
 
 let opsContext: ReturnType<typeof useLaunchOps> | null = null;
@@ -40,41 +41,32 @@ const getOpsContext = (): ReturnType<typeof useLaunchOps> => {
     return opsContext;
 };
 
-const renderWithProviders = (winchId: number | null = 1, operatorSn: string = 'OP-1234') => {
-    opsContext = null;
-    return render(
-        <SessionIdentityProvider squadronId="621 VGS" operatorSn={operatorSn} winchId={winchId}>
-            <LaunchOpsProvider traineeSn={null}>
-                <ConsumerComponent/>
-            </LaunchOpsProvider>
-        </SessionIdentityProvider>
-    );
+const onFailure = vi.fn();
+const save = async (request: () => Promise<void>) => {
+    try {
+        await request();
+    } catch (error) {
+        await onFailure(error);
+    }
 };
+const NONE: DrumLaunches = {left: [], right: []};
 
-const launchResponse = (launchId: number, drum: 'left' | 'right'): LaunchResponse => ({
-    launch_id: launchId,
-    launch_number: launchId,
-    timestamp: '2026-09-16T10:00:00Z',
-    drum,
-    operator_sn: 'OP-1234',
-    squadron_id: '621 VGS',
-    winch_id: 1,
-    remarks: null,
-});
+const withLaunches = (launches: DrumLaunches) => (
+    <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP1" winchId={1}>
+        <LaunchOpsProvider launches={launches} activeLauncherSn="OP2" save={save}>
+            <ConsumerComponent/>
+        </LaunchOpsProvider>
+    </SessionIdentityProvider>
+);
 
-const deferred = <T,>() => {
-    let resolve!: (value: T) => void;
-    let reject!: (reason: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return {promise, resolve, reject};
+const renderWithProviders = (launches: DrumLaunches = NONE) => {
+    opsContext = null;
+    return render(withLaunches(launches));
 };
 
 describe('useLaunchOps', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
         opsContext = null;
     });
 
@@ -100,258 +92,158 @@ describe('useLaunchOps', () => {
         expect(getOpsContext().derived.rightLast).toBeNull();
     });
 
-    it('throws error in executeLaunch if winchId is null', async () => {
-        renderWithProviders(null);
+    it.each([
+        ['a launch', false, {}, '1'],
+        ['a burn, which is not counted as a launch', true, {number: null, is_burn: true}, '0'],
+    ])('records %s under the active driver', async (_name, burn, saved, counted) => {
+        vi.mocked(postLaunchToDb).mockResolvedValue(makeLaunch('10', saved));
+        renderWithProviders();
 
-        await expect(getOpsContext().executeLaunch('left')).rejects.toThrow('Winch not selected');
-    });
+        await act(() => getOpsContext().executeLaunch('left', burn));
 
-    it('successfully executes a launch and updates history & derived values', async () => {
-        const mockResponse: LaunchResponse = {
-            launch_id: 10,
-            launch_number: 1,
-            timestamp: '2026-09-16T10:00:00Z',
-            drum: 'left',
-            operator_sn: 'OP-1234',
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            remarks: null,
-        };
-        vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
-
-        renderWithProviders(1, 'OP-1234');
-
-        await act(async () => {
-            await getOpsContext().executeLaunch('left', false);
-        });
-
-        expect(postLaunchToDb).toHaveBeenCalledWith({
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            operator_sn: 'OP-1234',
-            drum: 'left',
-            is_burn: false,
-        });
-
+        expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(1, {drum: 'left', is_burn: burn, driver_sn: 'OP2'});
         expect(screen.getByTestId('left-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('left-launches')).toHaveTextContent('1');
+        expect(screen.getByTestId('left-launches')).toHaveTextContent(counted);
         expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
     });
 
-    it('handles burn launches correctly by excluding from launches count', async () => {
-        const mockResponse: LaunchResponse = {
-            launch_id: 11,
-            launch_number: null,
-            timestamp: '2026-09-16T10:05:00Z',
-            drum: 'right',
-            operator_sn: 'OP-1234',
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            remarks: null,
-        };
-        vi.mocked(postLaunchToDb).mockResolvedValue(mockResponse);
-
-        renderWithProviders(1, 'OP-1234');
-
-        await act(async () => {
-            await getOpsContext().executeLaunch('right', true);
-        });
-
-        expect(screen.getByTestId('right-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('right-launches')).toHaveTextContent('0');
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('right');
-    });
-
-    it('throws error in undoLaunch when no launch exists for that drum', async () => {
-        renderWithProviders(1);
-
-        await expect(getOpsContext().undoLaunch('left')).rejects.toThrow('No launches to undo');
-        await expect(getOpsContext().undoLaunch('right')).rejects.toThrow('No launches to undo');
-    });
-
-    it('successfully undos a launch on left drum and right drum', async () => {
-        const leftResponse: LaunchResponse = {
-            launch_id: 50,
-            launch_number: 1,
-            timestamp: '2026-09-16T10:00:00Z',
-            drum: 'left',
-            operator_sn: 'OP-1234',
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            remarks: null,
-        };
-        const rightResponse: LaunchResponse = {
-            launch_id: 51,
-            launch_number: 2,
-            timestamp: '2026-09-16T10:10:00Z',
-            drum: 'right',
-            operator_sn: 'OP-1234',
-            squadron_id: '621 VGS',
-            winch_id: 1,
-            remarks: null,
-        };
-        vi.mocked(postLaunchToDb).mockResolvedValueOnce(leftResponse).mockResolvedValueOnce(rightResponse);
+    it('undoes the latest launch on the drum', async () => {
         vi.mocked(removeLaunchFromDb).mockResolvedValue(undefined);
+        renderWithProviders({left: [makeLaunch('1'), makeLaunch('3')], right: [makeLaunch('2')]});
 
-        renderWithProviders(1);
+        await act(() => getOpsContext().undoLaunch('left'));
 
-        await act(async () => {
-            await getOpsContext().executeLaunch('left', false);
-            await getOpsContext().executeLaunch('right', false);
-        });
-        expect(screen.getByTestId('left-total')).toHaveTextContent('1');
+        expect(removeLaunchFromDb).toHaveBeenCalledExactlyOnceWith(1, '3');
+        expect(getOpsContext().derived.leftLastRecord?.id).toBe('1');
         expect(screen.getByTestId('right-total')).toHaveTextContent('1');
+    });
 
-        await act(async () => {
-            await getOpsContext().undoLaunch('right');
-        });
-        expect(removeLaunchFromDb).toHaveBeenCalledWith(51);
-        expect(screen.getByTestId('right-total')).toHaveTextContent('0');
+    it('has nothing to undo on an empty drum', async () => {
+        renderWithProviders();
 
-        await act(async () => {
-            await getOpsContext().undoLaunch('left');
+        await act(() => getOpsContext().undoLaunch('left'));
+
+        expect(removeLaunchFromDb).not.toHaveBeenCalled();
+        expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it('ignores another tap on the drum while an undo is being sent', async () => {
+        const reply = deferred<void>();
+        vi.mocked(removeLaunchFromDb).mockReturnValue(reply.promise);
+        renderWithProviders({left: [makeLaunch('1'), makeLaunch('2')], right: []});
+
+        act(() => {
+            const ops = getOpsContext();
+            void ops.undoLaunch('left');
+            void ops.undoLaunch('left');
+            void ops.executeLaunch('left');
         });
-        expect(removeLaunchFromDb).toHaveBeenCalledWith(50);
+
+        expect(removeLaunchFromDb).toHaveBeenCalledOnce();
+        expect(postLaunchToDb).not.toHaveBeenCalled();
+        expect(screen.getByTestId('pending-left')).toHaveTextContent('true');
+
+        await act(async () => reply.resolve());
+        expect(screen.getByTestId('pending-left')).toHaveTextContent('false');
+        expect(screen.getByTestId('left-total')).toHaveTextContent('1');
+    });
+
+    it('removes only the undone launch when a reload has already left it out', async () => {
+        const reply = deferred<void>();
+        vi.mocked(removeLaunchFromDb).mockReturnValue(reply.promise);
+        const {rerender} = renderWithProviders({left: [makeLaunch('1'), makeLaunch('2')], right: []});
+        act(() => { void getOpsContext().undoLaunch('left'); });
+
+        rerender(withLaunches({left: [makeLaunch('1')], right: []}));
+        await act(async () => reply.resolve());
+
+        expect(screen.getByTestId('left-total')).toHaveTextContent('1');
+    });
+
+    it.each([
+        ['launch', () => vi.mocked(postLaunchToDb), () => getOpsContext().executeLaunch('left')],
+        ['undo', () => vi.mocked(removeLaunchFromDb), () => getOpsContext().undoLaunch('left')],
+    ] as const)('passes on a %s that failed, and keeps the drum disabled until that is dealt with', async (_name, request, take) => {
+        const error = new Error('refused');
+        const handled = deferred<void>();
+        request().mockRejectedValue(error);
+        onFailure.mockReturnValue(handled.promise);
+        renderWithProviders({left: [makeLaunch('1')], right: []});
+
+        await act(async () => { void take(); });
+
+        expect(onFailure).toHaveBeenCalledExactlyOnceWith(error);
+        expect(screen.getByTestId('pending-left')).toHaveTextContent('true');
+        expect(screen.getByTestId('left-total')).toHaveTextContent('1');
+
+        await act(async () => handled.resolve());
+        expect(screen.getByTestId('pending-left')).toHaveTextContent('false');
+    });
+
+    it.each([
+        ['left', {left: [makeLaunch('1')], right: []}],
+        ['right', {left: [], right: [makeLaunch('1')]}],
+        ['left', {
+            left: [makeLaunch('1', {launched_at: '2026-09-16T09:30:00Z'})],
+            right: [makeLaunch('2', {launched_at: '2026-09-16T09:10:00Z'})],
+        }],
+        ['right', {
+            left: [makeLaunch('1', {launched_at: '2026-09-16T09:00:00Z'})],
+            right: [makeLaunch('2', {launched_at: '2026-09-16T09:10:00Z'})],
+        }],
+    ])('finds that the last drum used was the %s', (drum, launches) => {
+        renderWithProviders(launches);
+
+        expect(screen.getByTestId('last-drum')).toHaveTextContent(drum);
+    });
+
+    it('shows the launches it is given, on the first render', () => {
+        const totals: string[] = [];
+        const Probe = () => {
+            totals.push(`${useLaunchOps().derived.leftTotal}`);
+            return null;
+        };
+        render(
+            <SessionIdentityProvider squadronId="621 VGS" operatorSn="OP-1234" winchId={1}>
+                <LaunchOpsProvider launches={{left: [makeLaunch('1')], right: []}} activeLauncherSn="OP2" save={save}><Probe/></LaunchOpsProvider>
+            </SessionIdentityProvider>
+        );
+
+        expect(totals[0]).toBe('1');
+    });
+
+    it('keeps a launch it recorded until it is given new lists', async () => {
+        vi.mocked(postLaunchToDb).mockResolvedValue(makeLaunch('10'));
+        const launches = {left: [makeLaunch('9')], right: []};
+        const {rerender} = renderWithProviders(launches);
+        await act(() => getOpsContext().executeLaunch('left'));
+
+        rerender(withLaunches(launches));
+        expect(screen.getByTestId('left-total')).toHaveTextContent('2');
+
+        rerender(withLaunches({left: [], right: [makeLaunch('11')]}));
         expect(screen.getByTestId('left-total')).toHaveTextContent('0');
+        expect(screen.getByTestId('right-total')).toHaveTextContent('1');
     });
 
-    it('hydrates history from backend records and calculates lastDrum by timestamp', () => {
-        renderWithProviders(1);
+    it('counts a launch once when a reload lists it before its own reply arrives', async () => {
+        const reply = deferred<Launch>();
+        vi.mocked(postLaunchToDb).mockReturnValue(reply.promise);
+        const {rerender} = renderWithProviders();
+        let launching: Promise<void> = Promise.resolve();
+        act(() => { launching = getOpsContext().executeLaunch('left'); });
 
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-            {
-                launch_id: 2,
-                launch_number: 2,
-                timestamp: '2026-09-16T09:10:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
+        rerender(withLaunches({left: [makeLaunch('10')], right: []}));
+        await act(async () => {
+            reply.resolve(makeLaunch('10'));
+            await launching;
         });
 
         expect(screen.getByTestId('left-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('right-total')).toHaveTextContent('1');
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('right');
-    });
-
-    it('correctly calculates lastDrum when only left exists or only right exists', () => {
-        renderWithProviders(1);
-
-        const leftOnly: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(leftOnly);
-        });
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
-
-        const rightOnly: LaunchResponse[] = [
-            {
-                launch_id: 2,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(rightOnly);
-        });
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('right');
-    });
-
-    it('correctly calculates lastDrum when left is newer than right', () => {
-        renderWithProviders(1);
-
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 1,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:30:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-            {
-                launch_id: 2,
-                launch_number: 2,
-                timestamp: '2026-09-16T09:10:00Z',
-                drum: 'right',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
-        });
-
-        expect(screen.getByTestId('last-drum')).toHaveTextContent('left');
-    });
-
-    it('adds remark to state for specific launch', () => {
-        renderWithProviders(1);
-
-        const pastLaunches: LaunchResponse[] = [
-            {
-                launch_id: 99,
-                launch_number: 1,
-                timestamp: '2026-09-16T09:00:00Z',
-                drum: 'left',
-                operator_sn: 'OP1',
-                squadron_id: '621 VGS',
-                winch_id: 1,
-                remarks: null,
-            },
-        ];
-
-        act(() => {
-            getOpsContext().hydrateHistory(pastLaunches);
-        });
-
-        act(() => {
-            getOpsContext().addRemarkToState('left', 99, 'Glider aborted on ground');
-        });
-
-        expect(getOpsContext().leftHistory[0].remark).toBe('Glider aborted on ground');
     });
 
     it('sends one request per drum while a launch on that drum is pending', async () => {
-        const pending = deferred<LaunchResponse>();
+        const pending = deferred<Launch>();
         vi.mocked(postLaunchToDb).mockReturnValue(pending.promise);
         renderWithProviders();
 
@@ -366,7 +258,7 @@ describe('useLaunchOps', () => {
         expect(screen.getByTestId('pending-left')).toHaveTextContent('true');
 
         await act(async () => {
-            pending.resolve(launchResponse(10, 'left'));
+            pending.resolve(makeLaunch('10'));
             await Promise.all(calls);
         });
 
@@ -375,10 +267,10 @@ describe('useLaunchOps', () => {
     });
 
     it('lets the other drum launch while one drum is pending', async () => {
-        const leftPending = deferred<LaunchResponse>();
+        const leftPending = deferred<Launch>();
         vi.mocked(postLaunchToDb)
             .mockReturnValueOnce(leftPending.promise)
-            .mockResolvedValueOnce(launchResponse(11, 'right'));
+            .mockResolvedValueOnce(makeLaunch('11'));
         renderWithProviders();
 
         let leftCall: Promise<void> = Promise.resolve();
@@ -394,7 +286,7 @@ describe('useLaunchOps', () => {
         expect(screen.getByTestId('pending-right')).toHaveTextContent('false');
 
         await act(async () => {
-            leftPending.resolve(launchResponse(10, 'left'));
+            leftPending.resolve(makeLaunch('10'));
             await leftCall;
         });
     });
@@ -402,11 +294,11 @@ describe('useLaunchOps', () => {
     it('accepts a new launch on a drum after its previous launch failed', async () => {
         vi.mocked(postLaunchToDb)
             .mockRejectedValueOnce(new Error('Network down'))
-            .mockResolvedValueOnce(launchResponse(12, 'left'));
+            .mockResolvedValueOnce(makeLaunch('12'));
         renderWithProviders();
 
         await act(async () => {
-            await expect(getOpsContext().executeLaunch('left')).rejects.toThrow('Network down');
+            await getOpsContext().executeLaunch('left');
         });
         expect(screen.getByTestId('pending-left')).toHaveTextContent('false');
 

@@ -2,116 +2,55 @@
 
 ## Context
 
-Following the vertical-slice refactoring (#88, #92) and strict TypeScript
-enablement (#96), the Viking Winch frontend is organized into decoupled feature
-slices under `src/features/` (`auth`, `day-ops`, `launch-ops`,
-`remarks-repairs`, `trainee-ops`, `winch-ops`). Cross-feature imports are
-strictly prohibited by Oxlint's `no-restricted-imports` rule.
+The frontend is split into feature slices under `src/features/` (`day-ops`,
+`launch-ops`, `remarks-repairs`, `trainee-ops`, `winch-ops`). Oxlint's
+`no-restricted-imports` rule stops one slice importing another.
 
-However, several business workflows involve data and state invariants that span
-multiple feature slices:
+Some state matters to several slices. A launch is recorded under whoever is
+driving, which `trainee-ops` knows. A finished day stops launches, and `day-ops`
+knows when a day is finished.
 
-1. **Launch Remarks (`remarks/added` domain event → `ADD_REMARK` action):**
-   The `remarks-repairs` feature provides UI panels to record launch remarks
-   and maintenance items. When a remark is submitted via
-   `POST /launches/remarks`, the remark string must be attached to the
-   corresponding launch entity (`LaunchRecord.remark`). Launch history
-   (`leftHistory`, `rightHistory`) is owned by `launch-ops`. If reducers were
-   strictly organized 1:1 with UI features, `remarks-repairs` would either
-   need to duplicate launch history state or import and mutate state across
-   feature boundaries.
+The choice was between:
 
-2. **Crew and Trainee Assignments (`crew/traineeChanged` domain event → `SET_TRAINEE` action):**
-   The `trainee-ops` feature allows an instructor to assign a trainee pilot
-   and select who is actively driving the winch (`activeLauncherSn`). This state
-   directly impacts `launch-ops`, which must assign the effective operator
-   service number (`traineeSnOverride ?? activeLauncherSn ?? operatorSn`) when
-   dispatching launches, and `day-ops`, which logs trainee service numbers
-   during walkaround sign-on (`RECORD_SIGN_ON`).
+- **Option A (one reducer per UI feature slice):** each slice keeps its own copy
+  of what it needs, and the copies are kept the same with events.
+- **Option B (one reducer per aggregate root):** each piece of state has one
+  owner, and the page (`src/pages/WinchTab.tsx`) passes it to the slices that
+  need it.
 
-3. **Day Lifecycle Invariants:**
-   Finishing a day in `day-ops` (`FINISH_DAY`) closes the operational session,
-   transitioning the global session status in `src/app/types/session.ts` to
-   `closed`, which locks out further launch mutations and enables spreadsheet
-   export. Similarly, resetting the day (`RESET_DAY`) restores initial day state.
-
-The architectural choice is between:
-- **Option A (One reducer per UI feature slice):** Every slice owns an isolated
-  reducer containing only its UI-specific state. Slices must synchronize state
-  via cross-feature event buses or replicated data stores.
-- **Option B (One composed reducer per aggregate root):** Reducers are organized
-  around business aggregate roots (`launch`, `crew/trainee`, `day`). Cross-slice
-  coordination is orchestrated at the application/page composition layer
-  (`src/pages/WinchTab.tsx`).
+This record first described three reducers: launches, crew and day. Issue #151
+moved the day's rules to the API, so only the launch reducer is left. The
+decision itself has not changed.
 
 ## Decision
 
-We adopt **Option B: One composed reducer per aggregate root**.
+We use **Option B**. Each piece of state has one owner:
 
-- **Aggregate Root Ownership:**
-  - **Launch Aggregate (`launchReducer` in `src/features/launch-ops/state/launchReducer.ts`):**
-    Owns the full launch aggregate root, comprising `leftHistory` and
-    `rightHistory`. All entity mutations on launches — including recording a
-    launch (`RECORD_LAUNCH`), undoing a launch (`UNDO_LAUNCH`), hydrating
-    history (`HYDRATE_HISTORY`), and appending a remark (`ADD_REMARK`, handling
-    the `remarks/added` domain event) — are handled within `launchReducer`.
-  - **Crew/Trainee Aggregate (`traineeReducer` in `src/features/trainee-ops/state/traineeReducer.ts`):**
-    Owns crew operational roles, maintaining `traineeSn` and `activeLauncherSn`.
-    Actions `SET_TRAINEE` (handling the `crew/traineeChanged` domain event) and
-    `SET_ACTIVE_LAUNCHER` encapsulate the invariant that selecting a new
-    trainee automatically synchronizes the active launcher to the supervising
-    instructor unless explicitly overridden.
-  - **Day Operations Aggregate (`dayReducer` in `src/features/day-ops/state/dayReducer.ts`):**
-    Owns daily operational milestones, managing `dayFinished`, `signedOn`,
-    `diCompleted`, `lastOperatorSn`, and `lastTraineeSn`. It handles
-    `FINISH_DAY`, `RECORD_SIGN_ON`, `RECORD_DI`, and `RESET_DAY`.
+| State | Owner | How it changes |
+|---|---|---|
+| The day: stage, readings, cable check, who is signed on | The API. `DayOpsProvider` holds its last `today` response. | Every load and every step of the day replaces the whole response |
+| The launches on each drum | `launchReducer` in `src/features/launch-ops/state/launchReducer.ts` | `RECORD_LAUNCH`, `UNDO_LAUNCH`, and `REPLACE_LAUNCHES` when a new `today` arrives |
+| Who is driving | `TraineeOpsProvider` | The operator picks a driver, or a different sign-on puts the operator back in charge |
 
-- **Domain Event to Action Mapping:**
-
-  | Domain Event | Action Discriminator | Aggregate Reducer | Invariant Enforced |
-  |---|---|---|---|
-  | `remarks/added` | `ADD_REMARK` | `launchReducer` | Updates remark on target `LaunchRecord` within drum history |
-  | `crew/traineeChanged` | `SET_TRAINEE` | `traineeReducer` | Synchronizes trainee SN and resets active launcher to instructor |
-  | `day/signedOn` | `RECORD_SIGN_ON` | `dayReducer` | Sets `signedOn: true`, records operator and trainee SNs |
-  | `day/diCompleted` | `RECORD_DI` | `dayReducer` | Sets `diCompleted: true` |
-  | `day/finished` | `FINISH_DAY` | `dayReducer` | Sets `dayFinished: true` |
-  | `day/reset` | `RESET_DAY` | `dayReducer` | Restores `initialDayOpsState` |
-
-- **Composition Layer Orchestration:**
-  Feature slices never import sibling reducers or state directly. Instead,
-  coordination occurs at the application page boundary (`src/pages/WinchTab.tsx`):
-  - `WinchTab` nests the providers hierarchically:
-    `SessionIdentityProvider` → `DayOpsProvider` → `TraineeOpsProvider` → `LaunchOpsProvider`.
-  - `LaunchOpsProvider` accepts `activeLauncherSn` and `traineeSn` as props
-    passed down from `TraineeOpsProvider`.
-  - `WinchTabContent` bridges remarks: `RemarksRepairsPanel` accepts an
-    `addRemark` callback that submits to the backend via `remarksClient` and
-    then calls `addRemarkToState` from `useLaunchOps()`.
-  - `DayOpsProvider` accepts an `onDayFinished` callback that transitions
-    `SessionStatus` in `SessionIdentityProvider`.
-
-- **Pure Reducers and Identity Preservation:**
-  Each aggregate reducer remains a pure function `(state, action) => state`.
-  On unhandled actions or no-op updates, reducers MUST preserve object
-  reference identity (`return state`) to prevent re-render cascades across
-  context consumers.
+- **The API decides the screen.** `WinchTab` shows the screen for the `stage` in
+  `today`. The app does not work out the stage itself, so it cannot disagree with
+  the API's rules.
+- **The page connects the slices.** `WinchTab` nests the providers:
+  `SessionIdentityProvider` → `DayOpsProvider` → `TraineeOpsProvider` →
+  `LaunchOpsProvider`. `LaunchOpsProvider` gets the launches, the active driver
+  and the function that saves a launch as props.
+- **Launches have a reducer because their replies are smaller.** A launch replies
+  with only that launch and an undo with nothing, so the app updates its own list
+  instead of loading the whole day again.
+- **Reducers are pure.** They return the same `state` object when nothing
+  changes, so nothing re-renders.
 
 ## Consequences
 
-- **Single Source of Truth:** Launch entities and their remarks exist in exactly
-  one place (`LaunchState`). There is no data duplication between `launch-ops`
-  and `remarks-repairs`.
-- **Strict Oxlint Compliance:** No horizontal imports between feature slices are
-  required. The Oxlint `no-restricted-imports` rule passes cleanly without
-  exceptions.
-- **Encapsulated Invariants:** Aggregate invariants (such as popping the last
-  launch on undo, or updating remark text on a specific launch ID) are enforced
-  deterministically in pure reducer functions.
-- **Isolated Unit Testing:** Because aggregate reducers are pure functions
-  independent of React or network clients, they can be tested exhaustively
-  using fast, deterministic unit tests (e.g. `launchReducer.test.ts`,
-  `traineeReducer.test.ts`, `dayReducer.test.ts`).
-- **Composition Boilerplate:** Cross-feature interactions require explicit
-  callbacks and prop threading through page-level orchestrators (`WinchTab.tsx`).
-  If the application grows significantly, a unified root reducer or typed event
-  dispatcher may be considered, but aggregate root boundaries must remain intact.
+- Each launch, reading and sign-on is kept in one place, and no slice imports
+  another.
+- When an action is refused, the app loads `today` again and ends up on the right
+  screen.
+- `launchReducer` is tested without React or a network, in
+  `launchReducer.test.ts`.
+- Sharing something between slices means passing props through `WinchTab.tsx`.

@@ -1,35 +1,86 @@
-from core.schemas import ORMModel
+from datetime import date
+
 from pydantic import BaseModel
-from domain.day_log.schema import DayLogRead
-from domain.launch.schema import LaunchRead
-from domain.operator.schema import OperatorRead
-from typing import Literal
+
+from core.schemas import ORMModel, UtcDatetime
+from domain.day_log.entities import Stage
+from domain.launch.schema import LaunchView
+from domain.operator.schema import Person
+
 
 class WinchRead(ORMModel):
     id: int
     registration: str
-    squadron_id: str
 
-class WinchStatusRead(WinchRead):
-    status: Literal["default", "di_complete", "in_use", "day_finished"]
 
-class BroughtForwardInfoResponse(BaseModel):
+class DrumNumbers(BaseModel):
     left: int | None
     right: int | None
+
+
+class BroughtForward(DrumNumbers):
     hours: float | None
 
-class WinchDayDataResponse(BaseModel):
-    logs: list[DayLogRead]
-    launches: list[LaunchRead]
-    cable_check_verified: bool
 
-class BroughtForwardData(BaseModel):
-    left: int | None
-    right: int | None
+class SignedOn(BaseModel):
+    operator: Person
+    trainee: Person | None
 
-class ExportDataResponse(BaseModel):
+
+class TodayLaunches(BaseModel):
+    left: list[LaunchView]
+    right: list[LaunchView]
+
+
+class Today(BaseModel):
+    """Everything a winch tab shows, and which screen to show it on."""
+
     winch: WinchRead
-    logs: list[DayLogRead]
-    launches: list[LaunchRead] = []
-    operators: list[OperatorRead]
-    brought_forward: BroughtForwardData
+    day: date
+    stage: Stage
+    brought_forward: BroughtForward
+    inspection_hours: float | None
+    finish_hours: float | None
+    cable_check_signed: bool
+    signed_on: SignedOn | None
+    launches: TodayLaunches
+
+
+class ExportSignOn(BaseModel):
+    operator: Person
+    trainee: Person | None
+    signed_on_at: UtcDatetime
+
+
+class ExportRepair(BaseModel):
+    text: str
+    worker: Person
+    supervisor: Person
+
+
+class ExportLaunch(BaseModel):
+    number: int | None
+    is_burn: bool
+    driver: Person
+    remarks: list[str]
+    repairs: list[ExportRepair]
+
+
+class ExportLaunches(BaseModel):
+    left: list[ExportLaunch]
+    right: list[ExportLaunch]
+
+
+class WinchExport(BaseModel):
+    """Everything the winch log spreadsheet shows for one winch and day."""
+
+    squadron_id: str
+    winch: WinchRead
+    day: date
+    brought_forward: DrumNumbers
+    inspection_hours: float | None
+    finish_hours: float | None
+    inspected_by: Person | None
+    cable_checked_by: Person | None
+    sign_ons: list[ExportSignOn]
+    launches: ExportLaunches

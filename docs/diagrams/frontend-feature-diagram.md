@@ -136,68 +136,66 @@ flowchart TD
         DayProvider["DayOpsProvider (features/day-ops)"]
         TraineeProvider["TraineeOpsProvider (features/trainee-ops)"]
         LaunchProvider["LaunchOpsProvider (features/launch-ops)"]
-        Content["WinchTabContent (View Router)"]
+        Content["StageScreen"]
     end
 
     SessionProvider --> DayProvider
-    DayProvider --> TraineeProvider
+    DayProvider -->|"once the day has loaded"| TraineeProvider
     TraineeProvider --> LaunchProvider
     LaunchProvider --> Content
 
-    subgraph views["Panels Orchestrated by WinchTabContent"]
-        select_panel["WinchSelectPanel (winch-ops)"]
+    subgraph views["Screens chosen by StageScreen"]
         di_panel["DailyInspectionPanel (winch-ops)"]
         signon_panel["SignOnPanel (day-ops)"]
         skylog_panel["SkylogValues (day-ops)"]
 
-        subgraph launch_view["Launch View (view === 'launch')"]
+        subgraph launch_view["Launch screen"]
             launch_panel["LaunchPanel (launch-ops)"]
             remarks_panel["RemarksRepairsPanel (remarks-repairs)"]
             finish_panel["FinishDayPanel (day-ops)"]
             trainee_wing["TraineeWing (trainee-ops)"]
-            trainee_assign["TraineeAssignmentPanel (trainee-ops)"]
 
             launch_panel --> remarks_panel
             launch_panel --> finish_panel
-            trainee_wing --> trainee_assign
         end
     end
 
-    Content -->|"view: 'select_winch'"| select_panel
-    Content -->|"view: 'inspection'"| di_panel
-    Content -->|"view: 'sign_on'"| signon_panel
-    Content -->|"view: 'launch'"| launch_panel
-    Content -->|"view: 'launch'"| trainee_wing
-    Content -->|"view: 'skylog'"| skylog_panel
+    Content -->|"stage: 'inspection'"| di_panel
+    Content -->|"stage: 'sign_on'"| signon_panel
+    Content -->|"stage: 'launch'"| launch_panel
+    Content -->|"stage: 'launch', with a trainee"| trainee_wing
+    Content -->|"stage: 'finished'"| skylog_panel
 ```
+
+A tab with no winch shows `WinchSelectPanel` (winch-ops) instead, from
+`src/pages/WinchOpsPage.tsx`. Its winches come from `GET /home`, which `App`
+loads.
 
 ### Orchestration Mechanics
 
-1. **Crew & Active Launcher:** `TraineeOpsProvider` manages `traineeSn` and
-   `activeLauncherSn`. `WinchTab` passes these as props into
-   `LaunchOpsProvider`, so `LaunchOpsProvider` can resolve the effective
-   operator without importing from `trainee-ops`.
-2. **Remarks on Launches:** `RemarksRepairsPanel` is nested directly inside
-   `LaunchPanel`. It collects remark input and submits it to the backend via
-   `remarksClient.ts`. It invokes an `addRemark` callback prop passed down
-   by `WinchTabContent`, which in turn calls `addRemarkToState` from
-   `useLaunchOps()`. This dispatches `ADD_REMARK` into `launchReducer` without
-   `remarks-repairs` importing `launch-ops`.
-3. **Daily Inspections & Sign-On:** `DailyInspectionPanel` (from `winch-ops`)
-   triggers `recordDI` from `useDayOps()`, and `SignOnPanel` (from `day-ops`)
-   triggers `setTrainee` from `useTraineeOps()`, coordinated through view
-   transitions in `WinchTabContent`.
-4. **Session Lifecycle & Day Completion:** `FinishDayPanel` (nested within
-   `LaunchPanel`) calls `handleExportLog` and day finish logic. `DayOpsProvider`
-   fires `onDayFinished()`. `WinchTab` handles this callback to transition
-   `SessionIdentityProvider` status to `{ status: 'closed', winchId }`.
+1. **The day:** `DayOpsProvider` loads `today` from the API and holds it.
+   `StageScreen` shows the screen for its `stage` and passes parts of it to the
+   panels as props.
+2. **Steps:** The inspection, sign-on, cable check and finish each send one
+   request. The reply is the new `today`, which replaces the old one, so the next
+   screen follows from the reply.
+3. **Active driver:** `TraineeOpsProvider` holds who is driving. `WinchTab`
+   passes it to `LaunchOpsProvider`, so launches are recorded under the right
+   person without `launch-ops` importing `trainee-ops`.
+4. **Launches:** `LaunchOpsProvider` starts from the launches in `today` and adds
+   or removes one after each launch or undo. It sends them through `saveLaunch`
+   from `useDayOps()`, which shows a failure and loads the day again after a
+   refusal.
+5. **Remarks:** `RemarksRepairsPanel` sends a remark to the API itself. Nothing in
+   the app shows remarks, so no other state changes. The export reads them from
+   the API. Repairs cannot be added in the app at the moment.
 
 ## Feature Slices Directory Map
 
 | Slice | Primary Path | State / Reducer | Key Responsibilities |
 |---|---|---|---|
-| `day-ops` | `src/features/day-ops/` | `dayReducer.ts` | Daily logs, DI record, operator sign-on, day finish, `SignOnPanel`, `FinishDayPanel`, `SkylogValues` |
-| `launch-ops` | `src/features/launch-ops/` | `launchReducer.ts` | Left/right drum launch execution, launch history, derived winch stats, `LaunchPanel`, `DrumControl` |
-| `remarks-repairs` | `src/features/remarks-repairs/` | N/A (API client + UI) | Remark and repair entry panels (`RemarksRepairsPanel`), backend submission |
-| `trainee-ops` | `src/features/trainee-ops/` | `traineeReducer.ts` | Trainee selection, active launcher assignment, `TraineeWing`, `TraineeAssignmentPanel` |
-| `winch-ops` | `src/features/winch-ops/` | N/A (view routing) | Winch selection panel (`WinchSelectPanel`), daily inspection checklist panel (`DailyInspectionPanel`) |
+| `day-ops` | `src/features/day-ops/` | None, holds `today` from the API | Loading the day, its four steps, `SignOnPanel`, `FinishDayPanel`, `SkylogValues` |
+| `launch-ops` | `src/features/launch-ops/` | `launchReducer.ts` | Launch and undo, launch counts, `LaunchPanel`, `DrumControl` |
+| `remarks-repairs` | `src/features/remarks-repairs/` | None | Sending a remark, `RemarksRepairsPanel` |
+| `trainee-ops` | `src/features/trainee-ops/` | None, holds the active driver | Who is driving, `TraineeWing` |
+| `winch-ops` | `src/features/winch-ops/` | None | `WinchSelectPanel`, `DailyInspectionPanel`, the export request, the development reset |

@@ -1,13 +1,14 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {AppBar, Box, IconButton, Tab, Tabs, Toolbar, Typography} from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import AddIcon from '@mui/icons-material/Add';
 import {UserButton} from '@clerk/react';
 import {WinchTab} from './WinchTab';
-import {getWinchesForSquadron} from '../features/winch-ops/api/winchClient';
-import type {WinchRead} from '../features/winch-ops/types';
+import type {Home} from '../core/types';
 import {DevResetDayControl} from '../features/winch-ops/components/DevResetDayControl';
+import {WinchSelectPanel, type WinchLoadState} from '../features/winch-ops/components/WinchSelectPanel';
 import {
+    appBackgroundSx,
     compactAppBarSx,
     compactAppBarTitleSx,
     compactOperatorNameSx,
@@ -20,8 +21,8 @@ import {
 } from '../themes/styles.ts';
 
 interface WinchOpsPageProps {
-    squadronId: string;
-    operatorSn: string;
+    home: Home;
+    reloadHome: () => Promise<void>;
 }
 
 interface TabData {
@@ -29,34 +30,23 @@ interface TabData {
     winchId: number | null;
 }
 
-export const WinchOpsPage = ({ squadronId, operatorSn }: WinchOpsPageProps) => {
+export const WinchOpsPage = ({ home, reloadHome }: WinchOpsPageProps) => {
+    const { operator, winches } = home;
     const [tabs, setTabs] = useState<TabData[]>([{ id: '1', winchId: null }]);
     const [activeTabId, setActiveTabId] = useState<string>('1');
-    const [availableWinches, setAvailableWinches] = useState<WinchRead[]>([]);
-
-    useEffect(() => {
-        let isMounted = true;
-        getWinchesForSquadron(squadronId)
-            .then(data => {
-                if (isMounted) setAvailableWinches(data);
-            })
-            .catch(err => {
-                if (isMounted) {
-                    console.error('Failed to load winches:', err);
-                }
-            });
-        return () => {
-            isMounted = false;
-        };
-    }, [squadronId]);
+    const [winchLoad, setWinchLoad] = useState<WinchLoadState>('ready');
 
     const handleAddTab = () => {
-        if (availableWinches.length > 0 && tabs.length >= availableWinches.length) {
-            return;
-        }
         const newId = Date.now().toString();
         setTabs([...tabs, { id: newId, winchId: null }]);
         setActiveTabId(newId);
+        setWinchLoad('loading');
+        reloadHome()
+            .then(() => setWinchLoad('ready'))
+            .catch((err: unknown) => {
+                console.error('Failed to load winches:', err);
+                setWinchLoad('failed');
+            });
     };
 
     const handleCloseTab = (e: React.MouseEvent | React.KeyboardEvent, idToClose: string) => {
@@ -71,11 +61,9 @@ export const WinchOpsPage = ({ squadronId, operatorSn }: WinchOpsPageProps) => {
         }
     };
 
-    const handleWinchSelect = useCallback((tabId: string, newWinchId: number) => {
-        setTabs(prevTabs =>
-            prevTabs.map(t => t.id === tabId ? { ...t, winchId: newWinchId } : t)
-        );
-    }, []);
+    const handleWinchSelect = (tabId: string, newWinchId: number) => {
+        setTabs(tabs.map(t => t.id === tabId ? { ...t, winchId: newWinchId } : t));
+    };
 
     return (
         <Box sx={{display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: 'background.default'}}>
@@ -93,7 +81,7 @@ export const WinchOpsPage = ({ squadronId, operatorSn }: WinchOpsPageProps) => {
                         Winch Log
                     </Typography>
                     <Typography variant="body1" sx={compactOperatorNameSx}>
-                        {operatorSn}
+                        {operator.service_no}
                     </Typography>
                     <DevResetDayControl/>
                     <Box sx={compactUserButtonWrapperSx}>
@@ -158,7 +146,7 @@ export const WinchOpsPage = ({ squadronId, operatorSn }: WinchOpsPageProps) => {
                 </Tabs>
                 <IconButton
                     onClick={handleAddTab}
-                    disabled={availableWinches.length > 0 && tabs.length >= availableWinches.length}
+                    disabled={winches.length > 0 && tabs.length >= winches.length}
                     sx={{
                         color: 'text.secondary', ml: 1, mb: 0.5,
                         transition: 'all 0.2s ease',
@@ -188,14 +176,22 @@ export const WinchOpsPage = ({ squadronId, operatorSn }: WinchOpsPageProps) => {
                             flexDirection: 'column',
                             flexGrow: 1
                         }}>
-                            <WinchTab
-                                tabId={tab.id}
-                                squadronId={squadronId}
-                                operatorSn={operatorSn}
-                                winchId={tab.winchId}
-                                openWinchIds={tabs.map(t => t.winchId).filter((id): id is number => id !== null)}
-                                onWinchSelect={handleWinchSelect}
-                            />
+                            {tab.winchId === null ? (
+                                <Box sx={appBackgroundSx}>
+                                    <WinchSelectPanel
+                                        winches={winches}
+                                        loadState={winchLoad}
+                                        openWinchIds={tabs.map(t => t.winchId).filter((id): id is number => id !== null)}
+                                        onSelectWinch={(winchId) => handleWinchSelect(tab.id, winchId)}
+                                    />
+                                </Box>
+                            ) : (
+                                <WinchTab
+                                    squadronId={operator.squadron_id}
+                                    operatorSn={operator.service_no}
+                                    winchId={tab.winchId}
+                                />
+                            )}
                         </Box>
                     ))
                 )}

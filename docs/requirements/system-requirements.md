@@ -25,15 +25,15 @@ findings, and the coursework portfolio.
 | FR-008 | Must | The DI shall record the operator, winch, squadron, and timestamp. The beta also records left and right drum as it is not the SSoT | A successful DI creates a `di` day-log record with those associations and the entered hours. |
 | FR-009 | Must | The inspection form shall accept non-negative integer drum totals and a non-negative numeric hours reading. | Invalid characters/negative values are rejected by the client and invalid API payloads are rejected. |
 | FR-010 | Should | The application shall retrieve the latest brought-forward left/right launch numbers and most recent winch hours from the server. | Retrieval populates the inspection form and missing values are reported to the user. |
-| FR-011 | Must | If the entered drum total differs from brought-forward data, the application shall identify the difference and allow a correction to be submitted. | Only changed drum values are sent as corrections; each correction is associated with the authorized winch and DI. |
-| FR-012 | Must | A launch correction shall require a same-day DI, at least one drum value, and non-negative values within the supported integer range. | Invalid or out-of-sequence correction requests receive a clear 4xx response and create no partial correction set. |
+| FR-011 | Must | If the entered drum total differs from brought-forward data, the application shall identify the difference and record a correction when the inspection is signed. | The inspection sends both drum totals. The API compares them with its own brought-forward numbers and records a correction only for a drum that differs, or that has no number yet. |
+| FR-012 | Must | A launch correction shall only be recorded with the day's DI, as one operation, from non-negative values within the supported integer range. | An invalid inspection receives HTTP 422 and a second one on the same day receives HTTP 409. If any part of an inspection fails, neither the DI nor any correction is saved. |
 
 ### 1.3 Sign-on and trainee recording
 
 | ID | Priority | Requirement | Acceptance condition |
 |---|---|---|---|
 | FR-013 | Must | After DI, the operator shall be able to sign on to the selected winch. | A `sign_on` record is stored with operator, winch, squadron, timestamp, and optional trainee. |
-| FR-014 | Should | The operator shall be able to select an optional trainee from operators in the same squadron. | The current operator is not offered as trainee and the selected trainee is persisted in the sign-on record. |
+| FR-014 | Should | The operator shall be able to select an optional trainee from operators in the same squadron. | The current operator is not offered as trainee and the selected trainee is persisted in the sign-on record. The API refuses the current operator, an unknown person, or someone from another squadron with HTTP 400. |
 | FR-015 | Should | On reload, the application shall restore the latest sign-on and trainee state for the selected winch and day. | Existing day logs determine the displayed current operator/trainee and next workflow view. |
 | FR-016 | Should | The launch workflow shall support selecting an active trainee/launcher where the UI exposes that operation. | A launch recorded for the active trainee stores that service number while remaining authorized to the squadron. |
 
@@ -45,8 +45,8 @@ findings, and the coursework portfolio.
 | FR-018 | Must | Numbered launches shall increment independently for each drum, starting at one when no previous numbered launch exists. | Consecutive non-burn launches on one drum have consecutive numbers and do not change the other drum's sequence. |
 | FR-019 | Should | The user shall be able to record a burn launch. | A burn is stored as a launch event without allocating a new numbered launch. |
 | FR-020 | Must | A cable check shall be signed before the application permits launches to be recorded for the day. | Launch attempts before a same-day cable check receive HTTP 400; after the check, launch controls are enabled. |
-| FR-021 | Must | Launches shall be rejected after the day has been finished. | A launch or correction after a same-day `finish_day` record receives HTTP 400 and does not alter data. |
-| FR-022 | Should | The user shall be able to undo the most recent launch on a selected drum. | The corresponding launch is deleted after authorization and the client removes it from the displayed history. |
+| FR-021 | Must | Launches shall be rejected after the day has been finished. | A launch after a same-day `finish_day` record receives HTTP 400, an inspection with corrections receives HTTP 409, and neither alters data. |
+| FR-022 | Should | The user shall be able to undo the most recent launch on a selected drum until the day is finished. | The launch is deleted after authorization and the client removes it from the displayed history. Undoing a launch that is no longer the drum's latest today, or after the day is finished, receives HTTP 409, deletes nothing, and the client reloads the day. |
 | FR-023 | Must | Launch history shall be retrievable by winch and calendar day in chronological record order. | The response contains only records for the requested winch and half-open day interval. |
 | FR-024 | Must | Launch creation, deletion, and correction shall be authorized against the authenticated principal and selected winch. | Cross-squadron or unauthorized-winch operations receive HTTP 403 and preserve existing records. |
 
@@ -55,10 +55,10 @@ findings, and the coursework portfolio.
 | ID | Priority | Requirement | Acceptance condition |
 |---|---|---|---|
 | FR-025 | Should | The user shall be able to append a free-text remark to the latest launch on a selected drum. | A non-empty remark is appended to the selected launch and remains visible after reload. |
-| FR-026 | Should | The user shall be able to record a repair against the latest launch on a selected drum. | Repair text, worker identity, and supervisor identity are stored in the launch remarks. |
-| FR-027 | Must | A repair shall require a launch, non-empty repair text, distinct worker and supervisor identities, and operators from the authorized squadron. | The UI prevents incomplete submissions and the API rejects unauthorized or missing target records. |
+| FR-026 | Should | The user shall be able to record a repair against the latest launch on a selected drum. | Repair text, worker identity, and supervisor identity are stored as separate values in the launch's list of repairs, apart from its remarks. |
+| FR-027 | Must | A repair shall require a launch, non-empty repair text, distinct worker and supervisor identities, and operators from the authorized squadron. | The UI prevents incomplete submissions. The API rejects empty text with HTTP 422, the same worker and supervisor or anyone outside the winch's squadron with HTTP 400, and a missing launch with HTTP 404. |
 | FR-028 | Should | The UI shall prevent ordinary remarks from being entered through the repair workflow and direct repair-like text to the repair workflow. | A remark beginning with “repair” is rejected by the remarks panel with an explanatory message. |
-| FR-029 | Must | The operator shall be able to finish the day by recording a stop-hours reading greater than the DI hours reading. | The finish action is disabled or rejected unless the value is numeric and strictly greater than DI hours. |
+| FR-029 | Must | The operator shall be able to finish the day by recording a stop-hours reading greater than the DI hours reading. | The finish action is disabled unless the value is numeric and strictly greater than DI hours. The API makes the same check and answers HTTP 400. |
 | FR-030 | Must | Finishing the day shall create a `finish_day` record and transition the selected winch to a closed/day-finished state. | The day-finished state is restored on reload and further launches/corrections are rejected. |
 
 ### 1.6 Retrieval, status, and export
@@ -67,7 +67,7 @@ findings, and the coursework portfolio.
 |---|---|---|---|
 | FR-031 | Must | The API shall expose winch details and squadron winch lists/statuses. | Authorized requests return winch identity/registration and one status per available winch. |
 | FR-032 | Must | Winch status shall distinguish default, DI complete, in use, and day finished based on that day's logs. | Status precedence is `day_finished`, then `in_use`, then `di_complete`, then `default`. |
-| FR-033 | Should | The user shall be able to retrieve the complete selected winch day data, including day logs, launches, and cable-check state. | The response contains all three data groups for the requested winch/day. |
+| FR-033 | Should | The user shall be able to retrieve everything the selected winch's screen needs for today, including the current stage, brought-forward data, sign-on, launches, and cable-check state. | One response contains all of it, and the API decides the day and the stage. |
 | FR-034 | Should | The user shall be able to export the selected day's log as an Excel workbook. | The downloaded workbook contains winch/squadron/date, brought-forward totals, DI/finish/cable-check identities, launches, operators, remarks, repairs, and supervisor data. |
 | FR-035 | Must | Exported cable-check identity shall come from the cable-check day-log record, not the finish-day submitter. | A fixture with different finish-day and cable-check operators exports the cable-check operator in the cable-check cells. |
 | FR-036 | Should | Export shall support the available workbook sheets for days exceeding the first sheet's launch capacity. | Launches are placed in the correct sheet/row layout up to the available template capacity, with continuation totals carried forward. |

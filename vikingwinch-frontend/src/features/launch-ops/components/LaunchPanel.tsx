@@ -1,11 +1,10 @@
-import {Alert, Box, Button, Stack, Typography} from '@mui/material';
+import {Box, Button, Stack, Typography} from '@mui/material';
 import {useEffect, useRef, useState} from 'react';
 
 
 import {WinchDetailsSticker} from './WinchDetailsSticker.tsx';
 import {useLaunchOps} from '../hooks/useLaunchOps.ts';
 import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
-import {ApiError} from '../../../core/http/fetchClient.ts';
 import './LaunchPanel.css';
 import {DrumControl} from "./DrumControl.tsx";
 import {
@@ -37,17 +36,18 @@ const POST_LAUNCH_COOLDOWN_THRESHOLD_MS = 2.5 * 60 * 1000; // 2.5 minutes
 interface LaunchPanelProps {
     children?: React.ReactNode;
     cableCheckCompleted?: boolean;
-    onSignCableCheck?: () => Promise<void>;
+    isSigningCableCheck?: boolean;
+    onSignCableCheck?: () => void;
 }
 
 export const LaunchPanel = ({
     children,
     cableCheckCompleted = true,
-    onSignCableCheck = async () => undefined,
+    isSigningCableCheck = false,
+    onSignCableCheck,
 }: LaunchPanelProps) => {
     const {derived, pendingDrums, executeLaunch, undoLaunch} = useLaunchOps();
     const {squadronId, winchId} = useSessionIdentity();
-    const [launchNotice, setLaunchNotice] = useState<string | null>(null);
     
     const { leftTotal, rightTotal, leftLaunches, rightLaunches, leftLast, rightLast } = derived;
 
@@ -74,8 +74,6 @@ export const LaunchPanel = ({
 
     const [isResetting, setIsResetting] = useState(false);
     const [currentAnim, setCurrentAnim] = useState('none');
-    const [isSigningCableCheck, setIsSigningCableCheck] = useState(false);
-    const [cableCheckError, setCableCheckError] = useState<string | null>(null);
     
     const prevLaunchesRef = useRef({ left: leftTotal, right: rightTotal });
     const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -118,37 +116,6 @@ export const LaunchPanel = ({
     const leftUsed = (leftTotal > rightTotal) || (isActuallyEqual && isResetting);
     const rightUsed = (rightTotal > leftTotal) || (isActuallyEqual && isResetting);
 
-    // A 409 means the server refused the launch because that drum is already
-    // ahead (e.g. a repeat tap, or another device recorded a launch).
-    const handleLaunchError = (err: unknown) => {
-        if (err instanceof ApiError && err.status === 409) {
-            setLaunchNotice(err.message);
-            return;
-        }
-        console.error(err);
-    };
-
-    const handleLaunchLeft = () => executeLaunch('left').catch(handleLaunchError);
-    const handleLaunchRight = () => executeLaunch('right').catch(handleLaunchError);
-    
-    const handleUndoLeft = () => undoLaunch('left').catch(console.error);
-    const handleUndoRight = () => undoLaunch('right').catch(console.error);
-
-    const handleBurnLeft = () => executeLaunch('left', true).catch(handleLaunchError);
-    const handleBurnRight = () => executeLaunch('right', true).catch(handleLaunchError);
-
-    const handleSignCableCheck = async () => {
-        setIsSigningCableCheck(true);
-        setCableCheckError(null);
-        try {
-            await onSignCableCheck();
-        } catch (err) {
-            setCableCheckError(err instanceof Error ? err.message : 'Failed to sign cable check');
-        } finally {
-            setIsSigningCableCheck(false);
-        }
-    };
-
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 3}] as SxProps<Theme>}>
             <Box sx={{ textAlign: 'center', width: '100%' }}>
@@ -163,12 +130,6 @@ export const LaunchPanel = ({
                 />
             </Box>
 
-            {launchNotice && (
-                <Alert severity="warning" onClose={() => setLaunchNotice(null)} sx={{ width: '100%' }}>
-                    {launchNotice}
-                </Alert>
-            )}
-            
             {!cableCheckCompleted ? (
                 <Stack spacing={2} sx={{width: '100%'}}>
                     <Box
@@ -178,10 +139,9 @@ export const LaunchPanel = ({
                             A cable check must be signed before launches can be recorded.
                         </Typography>
                     </Box>
-                    {cableCheckError && <Alert severity="error">{cableCheckError}</Alert>}
                     <Button
                         fullWidth
-                        onClick={handleSignCableCheck}
+                        onClick={onSignCableCheck}
                         disabled={isSigningCableCheck}
                         sx={glowingPrimaryButtonSx}
                     >
@@ -198,9 +158,9 @@ export const LaunchPanel = ({
                         isUsed={leftUsed}
                         isResetting={isResetting}
                         currentAnim={currentAnim}
-                        onLaunch={handleLaunchLeft}
-                        onBurn={handleBurnLeft}
-                        onUndo={handleUndoLeft}
+                        onLaunch={() => executeLaunch('left')}
+                        onBurn={() => executeLaunch('left', true)}
+                        onUndo={() => undoLaunch('left')}
                     />
                     <DrumControl
                         drumType="right"
@@ -210,9 +170,9 @@ export const LaunchPanel = ({
                         isUsed={rightUsed}
                         isResetting={isResetting}
                         currentAnim={currentAnim}
-                        onLaunch={handleLaunchRight}
-                        onBurn={handleBurnRight}
-                        onUndo={handleUndoRight}
+                        onLaunch={() => executeLaunch('right')}
+                        onBurn={() => executeLaunch('right', true)}
+                        onUndo={() => undoLaunch('right')}
                     />
                 </Stack>
             )}

@@ -6,3 +6,10 @@ class OperatorRead(ORMModel):
     name: str
     squadron_id: str
     qualification_level: Literal["trainee", "operator", "instructor", "examiner"]
+
+
+class Person(ORMModel):
+    """Someone named in a winch's records. The name is the service number if they have left the squadron."""
+
+    service_no: str
+    name: str

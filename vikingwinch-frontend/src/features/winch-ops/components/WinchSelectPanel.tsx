@@ -1,64 +1,28 @@
 import {Box, Button, CircularProgress, Typography} from '@mui/material';
-import {useEffect, useState} from 'react';
-import {getWinchStatusesForSquadron} from '../api/winchClient.ts';
-import {toWinchWithStatus} from '../api/winchMapper.ts';
-import type {WinchWithStatus} from '../types/domain.ts';
+import type {HomeWinch, WinchStatus} from '../../../core/types';
 import {darkBlueButton, glassPanelSx, singleLineCenterTitleSx} from '../../../themes/styles.ts';
 import type {SxProps, Theme} from '@mui/material/styles';
 
-interface WinchSelectPanelProps {
-    squadronId: string;
+export type WinchLoadState = 'ready' | 'loading' | 'failed';
+
+export interface WinchSelectPanelProps {
+    winches: HomeWinch[];
+    loadState: WinchLoadState;
     openWinchIds: number[];
     onSelectWinch: (winchId: number) => void;
 }
 
-export const WinchSelectPanel = ({ squadronId, openWinchIds, onSelectWinch }: WinchSelectPanelProps) => {
-    const [winches, setWinches] = useState<WinchWithStatus[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [prevSquadronId, setPrevSquadronId] = useState(squadronId);
-
-    if (squadronId !== prevSquadronId) {
-        setPrevSquadronId(squadronId);
-        setLoading(true);
-        setError(null);
-    }
-
-    useEffect(() => {
-        let isMounted = true;
-        const fetchWinches = async () => {
-            try {
-                const today = new Date();
-                const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-                const data = await getWinchStatusesForSquadron(squadronId, todayStr);
-                if (isMounted) {
-                    setWinches(data.map(toWinchWithStatus));
-                    setLoading(false);
-                }
-            } catch {
-                if (isMounted) {
-                    setError('Failed to load winches');
-                    setLoading(false);
-                }
-            }
-        };
-
-        fetchWinches();
-        return () => {
-            isMounted = false;
-        };
-    }, [squadronId]);
-
+export const WinchSelectPanel = ({ winches, loadState, openWinchIds, onSelectWinch }: WinchSelectPanelProps) => {
     const availableWinches = winches.filter(winch => !openWinchIds.includes(winch.id));
 
-    const statusLabel = (status: WinchWithStatus['status']) => {
+    const statusLabel = (status: WinchStatus) => {
         if (status === 'di_complete') return 'DI Complete';
         if (status === 'in_use') return 'In use';
         if (status === 'day_finished') return 'Day finished';
         return null;
     };
 
-    const statusButtonSx = (status: WinchWithStatus['status']): SxProps<Theme> => {
+    const statusButtonSx = (status: WinchStatus): SxProps<Theme> => {
         if (status === 'day_finished') {
             return {
                 backgroundColor: '#7C3AED',
@@ -84,10 +48,10 @@ export const WinchSelectPanel = ({ squadronId, openWinchIds, onSelectWinch }: Wi
                 Select a Winch
             </Typography>
 
-            {loading ? (
+            {loadState === 'loading' ? (
                 <CircularProgress color="inherit" />
-            ) : error ? (
-                <Typography color="error">{error}</Typography>
+            ) : loadState === 'failed' ? (
+                <Typography color="error">Failed to load winches</Typography>
             ) : availableWinches.length === 0 ? (
                 <Typography>No winches available for this squadron.</Typography>
             ) : (

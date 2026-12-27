@@ -2,8 +2,7 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
 
 import pytest
-from sqlalchemy import event, select
-from sqlalchemy.dialects import mysql
+from sqlalchemy import select, text
 
 from domain.launch import entities
 from domain.launch.model import Launch
@@ -21,40 +20,51 @@ def make_launch(**overrides) -> Launch:
         drum="left",
         timestamp=datetime(2026, 6, 6, 9, 15, 0),
         operator_sn="12345678",
-        remarks=None,
     )
     return Launch(**{**defaults, **overrides})
 
 
+ROPE = entities.Repair(text="rope", worker_sn="OP-1", supervisor_sn="OP-2")
 PLAIN = entities.Launch(
     launch_id=1, launch_number=8, squadron_id="123 VGS", winch_id=1, drum="left",
-    timestamp=datetime(2026, 6, 6, 9, 15, 0), operator_sn="12345678", remarks="PLF",
+    timestamp=datetime(2026, 6, 6, 9, 15, 0), operator_sn="12345678", remarks=["PLF"], repairs=[ROPE],
 )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changes", [
-    {"drum": "left", "launch_number": 8, "remarks": None},
-    {"drum": "right", "launch_number": None, "remarks": "corrected brought forward"},
+    {},
+    {"drum": "right", "launch_number": None, "remarks": ["corrected brought forward"], "repairs": [ROPE]},
 ])
 async def test_add_saves_the_launch_and_returns_it_as_given(changes, db_session):
     new = replace(entities.NewLaunch(
         launch_number=8, squadron_id="123 VGS", winch_id=1, drum="left",
-        timestamp=datetime(2026, 6, 6, 9, 15, 0, tzinfo=timezone.utc), operator_sn="12345678", remarks=None,
+        timestamp=datetime(2026, 6, 6, 9, 15, 0, tzinfo=timezone.utc), operator_sn="12345678",
     ), **changes)
 
     launch = await LaunchRepository(db_session).add(new)
 
     # Not read back: the database drops the time zone, which the response needs.
-    assert launch == entities.Launch(launch_id=launch.launch_id, **asdict(new))
+    assert launch == entities.Launch(launch_id=launch.launch_id, **vars(new))
     db_session.expire_all()
-    saved = (await db_session.scalars(select(Launch))).one()
-    assert saved.to_entity(entities.Launch) == replace(launch, timestamp=datetime(2026, 6, 6, 9, 15, 0))
+    saved = await LaunchRepository(db_session).get(launch.launch_id)
+    assert saved == replace(launch, timestamp=datetime(2026, 6, 6, 9, 15, 0))
+
+
+@pytest.mark.asyncio
+async def test_a_row_saved_without_remarks_or_repairs_has_two_empty_lists(db_session):
+    await db_session.execute(text(
+        "INSERT INTO launches (launch_id, squadron_id, winch_id, drum, operator_sn) VALUES (1, '123 VGS', 1, 'left', 'OP-1')"
+    ))
+
+    launch = await LaunchRepository(db_session).get(1)
+
+    assert (launch.remarks, launch.repairs) == ([], [])
 
 
 @pytest.mark.asyncio
 async def test_get_returns_the_launch_or_nothing(db_session):
-    db_session.add_all([make_launch(launch_id=1, launch_number=8, remarks="PLF"), make_launch(launch_id=2)])
+    db_session.add_all([make_launch(launch_id=1, launch_number=8, remarks=["PLF"], repairs=[asdict(ROPE)]), make_launch(launch_id=2)])
     await db_session.commit()
 
     assert await LaunchRepository(db_session).get(1) == PLAIN
@@ -62,18 +72,21 @@ async def test_get_returns_the_launch_or_nothing(db_session):
 
 
 @pytest.mark.asyncio
-async def test_set_remarks_and_delete_change_only_that_launch(db_session):
-    db_session.add_all([make_launch(launch_id=launch_id, remarks="PLF") for launch_id in (1, 2, 3)])
+async def test_set_remarks_set_repairs_and_delete_change_only_that_launch(db_session):
+    db_session.add_all([make_launch(launch_id=launch_id, remarks=["PLF"]) for launch_id in (1, 2, 3, 4)])
     await db_session.commit()
     launches = LaunchRepository(db_session)
 
-    await launches.set_remarks(1, "PLF, late release")
+    await launches.set_remarks(1, ["PLF", "late release"])
     await launches.delete(2)
+    await launches.set_repairs(3, [ROPE, ROPE])
     await db_session.commit()
 
     db_session.expire_all()
-    saved = {launch.launch_id: launch.remarks for launch in await db_session.scalars(select(Launch))}
-    assert saved == {1: "PLF, late release", 3: "PLF"}
+    saved = {launch.launch_id: launch for launch in await launches.list_for_day(1, date(2026, 6, 6))}
+    assert {launch_id: (launch.remarks, launch.repairs) for launch_id, launch in saved.items()} == {
+        1: (["PLF", "late release"], []), 3: (["PLF"], [ROPE, ROPE]), 4: (["PLF"], []),
+    }
 
 
 @pytest.mark.asyncio
@@ -93,18 +106,6 @@ async def test_last_number_is_from_the_newest_launch_with_a_number(db_session):
     assert await launches.last_number(1, "left") == 20
     assert await launches.last_number(1, "right") == 7
     assert await launches.last_number(3, "left") is None
-
-
-@pytest.mark.asyncio
-async def test_last_number_waits_for_an_undo_in_progress(db_session):
-    # SQLite ignores row locks, so look at the query as MySQL would get it.
-    queries = []
-    event.listen(db_session.sync_session, "do_orm_execute",
-                 lambda state: queries.append(str(state.statement.compile(dialect=mysql.dialect()))))
-
-    await LaunchRepository(db_session).last_number(1, "left")
-
-    assert [query.endswith("FOR UPDATE") for query in queries] == [True]
 
 
 @pytest.mark.asyncio
@@ -155,7 +156,7 @@ async def test_list_for_day_orders_by_launch_id_asc(db_session):
     await db_session.commit()
 
     l1 = make_launch(launch_number=100, timestamp=datetime(2026, 6, 6, 9, 0, 0))
-    l2 = make_launch(launch_number=20, timestamp=datetime(2026, 6, 6, 9, 30, 0), remarks="corrected brought forward")
+    l2 = make_launch(launch_number=20, timestamp=datetime(2026, 6, 6, 9, 30, 0), remarks=["corrected brought forward"])
     l3 = make_launch(launch_number=21, timestamp=datetime(2026, 6, 6, 10, 0, 0))
     db_session.add_all([l1, l2, l3])
     await db_session.commit()
@@ -163,13 +164,13 @@ async def test_list_for_day_orders_by_launch_id_asc(db_session):
     results = await LaunchRepository(db_session).list_for_day(1, date(2026, 6, 6))
     assert len(results) == 3
     assert [r.launch_id for r in results] == sorted([r.launch_id for r in results])
-    assert results[1].remarks == "corrected brought forward"
+    assert results[1].remarks == ["corrected brought forward"]
     assert results[1].launch_number == 20
 
 
 @pytest.mark.asyncio
 async def test_list_for_day_returns_plain_launches(db_session):
-    db_session.add(make_launch(launch_id=1, launch_number=8, remarks="PLF"))
+    db_session.add(make_launch(launch_id=1, launch_number=8, remarks=["PLF"], repairs=[asdict(ROPE)]))
     await db_session.commit()
 
     assert await LaunchRepository(db_session).list_for_day(1, date(2026, 6, 6)) == [PLAIN]
@@ -216,7 +217,7 @@ async def test_next_day_brought_forward_with_correction(db_session):
         launch_number=5,
         timestamp=datetime(2026, 6, 5, 10, 0, 0),
         drum="left",
-        remarks="corrected brought forward",
+        remarks=["corrected brought forward"],
     )
     db_session.add_all([l1, c1])
     await db_session.commit()

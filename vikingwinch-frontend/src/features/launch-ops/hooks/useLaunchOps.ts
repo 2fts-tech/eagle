@@ -1,17 +1,14 @@
 import { createContext, useContext } from 'react';
 import type { DrumPosition } from '../../../core/types';
-import type { DerivedWinchState, LaunchRecord, LaunchResponse } from '../types';
+import type { DerivedWinchState } from '../types';
 
 export interface LaunchOpsContextType {
-    leftHistory: LaunchRecord[];
-    rightHistory: LaunchRecord[];
     derived: DerivedWinchState;
-    /** Drums with a launch request in flight; their controls should be disabled. */
+    /** Drums with a launch or an undo being sent; their controls should be disabled. */
     pendingDrums: Record<DrumPosition, boolean>;
-    executeLaunch: (drum: DrumPosition, burn?: boolean, traineeSnOverride?: string | null) => Promise<void>;
+    /** Neither throws. A failure goes to the provider's `onFailure`. */
+    executeLaunch: (drum: DrumPosition, burn?: boolean) => Promise<void>;
     undoLaunch: (drum: DrumPosition) => Promise<void>;
-    hydrateHistory: (launches: LaunchResponse[]) => void;
-    addRemarkToState: (drum: DrumPosition, id: number, remark: string | null) => void;
 }
 
 export const LaunchOpsContext = createContext<LaunchOpsContextType | null>(null);

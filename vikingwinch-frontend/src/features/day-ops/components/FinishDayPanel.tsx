@@ -1,21 +1,16 @@
 import React, {useState} from 'react';
-import {Alert, Box, Button, Stack, TextField, Typography} from '@mui/material';
+import {Box, Button, Stack, TextField, Typography} from '@mui/material';
 import {darkTextFieldStyles, getTabButtonStyles} from '../../../themes/styles.ts';
-import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
 import {useDayOps} from '../hooks/useDayOps.ts';
 
 type FinishDayPanelProps = {
-    isLoading: boolean;
     diHours: number | null;
-    onFinished: (hours: number) => void;
 };
 
-export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHours, onFinished}) => {
-    const {winchId} = useSessionIdentity();
-    const {finishDay} = useDayOps();
+export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
+    const {finishDay, isSaving} = useDayOps();
     const [isOpen, setIsOpen] = useState(false);
     const [hoursStop, setHoursStop] = useState<string>('');
-    const [localError, setLocalError] = useState<string | null>(null);
 
     const handleToggle = () => {
         setIsOpen((prev) => !prev);
@@ -28,19 +23,6 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHour
     const validationError = hoursStop.trim() && (!Number.isFinite(parsedHours) || !hasDiHours || parsedHours <= parsedDiHours)
         ? `Must be greater than DI hours ${hasDiHours ? parsedDiHours : ''}`
         : null;
-
-    const handleSubmit = async () => {
-        if (!winchId) return;
-        setLocalError(null);
-        try {
-            await finishDay(parsedHours);
-            onFinished(parsedHours);
-            setHoursStop('');
-            setIsOpen(false);
-        } catch (err) {
-            setLocalError(err instanceof Error ? err.message : 'Failed to submit finish day');
-        }
-    };
 
     return (
         <Box sx={{ width: '100%', p: 0 }}>
@@ -68,12 +50,6 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHour
                         Finish Day
                     </Typography>
 
-                    {localError && (
-                        <Alert severity="error" sx={{ mb: 2 }}>
-                            {localError}
-                        </Alert>
-                    )}
-
                     <Box>
                         <Typography variant="subtitle2" sx={{color: 'text.secondary', mb: 1, textAlign: 'center'}}>
                             Hours Stop
@@ -96,13 +72,13 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({isLoading, diHour
 
                     <Button
                         fullWidth
-                        onClick={handleSubmit}
-                        disabled={isLoading || !isValidHours}
+                        onClick={() => finishDay(parsedHours)}
+                        disabled={isSaving || !isValidHours}
                         variant="contained"
                         color="primary"
                         sx={{borderRadius: 2, py: 1.5}}
                     >
-                        {isLoading ? 'Submitting...' : 'Finish Day'}
+                        {isSaving ? 'Submitting...' : 'Finish Day'}
                     </Button>
                 </Stack>
             </Box>

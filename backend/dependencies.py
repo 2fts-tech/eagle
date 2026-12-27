@@ -4,12 +4,12 @@ from fastapi import Depends
 from database.session import SessionLocal
 from database.transaction import TransactionRunner
 from domain.day_log.service import DayLogService
+from domain.home.service import HomeService
 from domain.launch.service import LaunchService
 from domain.operator.identity import fetch_clerk_operator
 from domain.operator.service import OperatorService
 from domain.repositories import Repos
 from domain.reset.service import ResetService
-from domain.squadron.service import SquadronService
 from domain.winch.service import WinchService
 
 
@@ -21,8 +21,8 @@ def get_operator_service(tx: TransactionRunner[Repos] = Depends(get_transaction_
     return OperatorService(tx, fetch_clerk_operator)
 
 
-def get_squadron_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> SquadronService:
-    return SquadronService(tx)
+def get_home_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> HomeService:
+    return HomeService(tx)
 
 
 def get_winch_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> WinchService:
@@ -30,7 +30,7 @@ def get_winch_service(tx: TransactionRunner[Repos] = Depends(get_transaction_run
 
 
 def get_day_log_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> DayLogService:
-    return DayLogService(tx)
+    return DayLogService(tx, WinchService(tx))
 
 
 def get_launch_service(tx: TransactionRunner[Repos] = Depends(get_transaction_runner)) -> LaunchService:

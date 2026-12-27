@@ -15,7 +15,7 @@ os.environ.setdefault("ENVIRONMENT", "test")
 
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from database.session import get_db
-from auth import Principal, get_current_principal
+from auth import Principal, get_current_principal, get_refreshed_principal
 from database.base import Base
 from database.transaction import TransactionRunner
 from dependencies import get_transaction_runner
@@ -59,6 +59,8 @@ def override_dependency():
         operator_sn="test-operator",
         bypass_authorization=True,
     )
+    # /home signs in its own way, but as the same user.
+    app.dependency_overrides[get_refreshed_principal] = lambda: app.dependency_overrides[get_current_principal]()
     yield
     app.dependency_overrides.clear()
 

@@ -1,7 +1,6 @@
 import type {SxProps, Theme} from '@mui/material/styles';
 import {alpha} from '@mui/material/styles';
 import {appTheme} from './theme';
-import type {MenuProps} from "@mui/material";
 
 
 export const appBackgroundSx: SxProps<Theme> = {
@@ -85,28 +84,6 @@ export const darkTextFieldStyles: SxProps<Theme> = {
     '&:hover fieldset': {borderColor: 'text.secondary'},
     '&.Mui-focused fieldset': {borderColor: 'primary.main'},
   },
-};
-
-export const darkSelectStyles: SxProps<Theme> = {
-  backgroundColor: 'background.default',
-  color: 'text.primary',
-  borderRadius: 2,
-  '& .MuiOutlinedInput-notchedOutline': {borderColor: 'surface.border'},
-  '&:hover .MuiOutlinedInput-notchedOutline': {borderColor: 'text.secondary'},
-  '&.Mui-focused .MuiOutlinedInput-notchedOutline': {borderColor: 'primary.main'},
-  '& .MuiSvgIcon-root': {color: 'text.secondary'},
-};
-
-export const darkMenuStyles: Partial<MenuProps> = {
-  sx: {
-    "&& .MuiPaper-root": {
-      backgroundColor: 'background.default',
-      color: 'text.primary',
-      border: 1,
-      borderColor: 'surface.border',
-      borderRadius: 2
-    }
-  }
 };
 
 export const skylogCardStyle: SxProps<Theme> = {

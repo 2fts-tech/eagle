@@ -1,8 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LaunchPanel from './LaunchPanel.tsx';
 import type { DerivedWinchState } from '../types';
-import { ApiError } from '../../../core/http/fetchClient';
 
 let mockDerived: DerivedWinchState = {
     leftTotal: 0,
@@ -28,11 +27,8 @@ vi.mock('../hooks/useLaunchOps.ts', () => ({
     useLaunchOps: () => ({
         derived: mockDerived,
         pendingDrums: mockPendingDrums,
-        leftHistory: [],
-        rightHistory: [],
         executeLaunch: mockExecuteLaunch,
         undoLaunch: mockUndoLaunch,
-        addRemarkToState: vi.fn(),
     })
 }));
 
@@ -77,29 +73,22 @@ describe('LaunchPanel', () => {
         expect(screen.getByTestId('remarks-panel')).toBeInTheDocument();
     });
 
-    it('blocks drum controls until the cable check is signed', async () => {
-        const onSignCableCheck = vi.fn().mockResolvedValue(undefined);
+    it('blocks drum controls until the cable check is signed', () => {
+        const onSignCableCheck = vi.fn();
         render(<LaunchPanel cableCheckCompleted={false} onSignCableCheck={onSignCableCheck} />);
 
         expect(screen.queryByText('Left Drum')).not.toBeInTheDocument();
         expect(screen.getByText('A cable check must be signed before launches can be recorded.')).toBeInTheDocument();
 
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', {name: 'Sign Cable Check'}));
-        });
+        fireEvent.click(screen.getByRole('button', {name: 'Sign Cable Check'}));
 
         expect(onSignCableCheck).toHaveBeenCalledTimes(1);
     });
 
-    it('reports cable-check signing errors', async () => {
-        const onSignCableCheck = vi.fn().mockRejectedValue(new Error('Cable check failed'));
-        render(<LaunchPanel cableCheckCompleted={false} onSignCableCheck={onSignCableCheck} />);
+    it('disables the cable check while it is being signed', () => {
+        render(<LaunchPanel cableCheckCompleted={false} isSigningCableCheck />);
 
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', {name: 'Sign Cable Check'}));
-        });
-
-        expect(screen.getByText('Cable check failed')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Signing...'})).toBeDisabled();
     });
 
     it('handles left launch click', () => {
@@ -207,42 +196,6 @@ describe('LaunchPanel', () => {
         expect(onViewSkylogValues).toHaveBeenCalledTimes(1);
     });
 
-    it('handles promise rejections for launches and undo', async () => {
-        vi.useRealTimers();
-        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        mockExecuteLaunch.mockRejectedValue(new Error('Launch error'));
-        mockUndoLaunch.mockRejectedValue(new Error('Undo error'));
-
-        mockDerived.leftLaunches = 1;
-        mockDerived.leftTotal = 1;
-        mockDerived.rightLaunches = 1;
-        mockDerived.rightTotal = 1;
-
-        render(<LaunchPanel />);
-        
-        // click left launch
-        const leftBtn = screen.getByText('Left Drum').closest('button');
-        if (leftBtn) fireEvent.click(leftBtn);
-        // click left burn
-        fireEvent.click(screen.getByRole('button', { name: /Burn Left/i }));
-        // click left undo
-        fireEvent.click(screen.getByText('− Undo Left'));
-
-        // click right launch
-        const rightBtn = screen.getByText('Right Drum').closest('button');
-        if (rightBtn) fireEvent.click(rightBtn);
-        // click right burn
-        fireEvent.click(screen.getByRole('button', { name: /Burn Right/i }));
-        // click right undo
-        fireEvent.click(screen.getByText('− Undo Right'));
-
-        await waitFor(() => {
-            expect(consoleSpy).toHaveBeenCalledTimes(6);
-        });
-
-        consoleSpy.mockRestore();
-    });
-
     it('does not trigger reset animation when launches change but are not equal', () => {
         mockDerived.leftTotal = 0;
         mockDerived.rightTotal = 0;
@@ -309,34 +262,5 @@ describe('LaunchPanel', () => {
         expect(screen.getByRole('button', { name: /Burn Left/i })).toBeDisabled();
         expect(screen.getByText('Right Drum').closest('button')).toBeEnabled();
         expect(screen.getByRole('button', { name: /Burn Right/i })).toBeEnabled();
-    });
-
-    it('shows a rejected launch (409) as a notice instead of logging an error', async () => {
-        vi.useRealTimers();
-        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        mockExecuteLaunch.mockRejectedValue(
-            new ApiError(409, 'The left drum is already ahead. Launch the right drum next.'),
-        );
-        render(<LaunchPanel />);
-
-        fireEvent.click(screen.getByText('Left Drum').closest('button')!);
-
-        expect(await screen.findByText('The left drum is already ahead. Launch the right drum next.')).toBeInTheDocument();
-        expect(consoleSpy).not.toHaveBeenCalled();
-        consoleSpy.mockRestore();
-    });
-
-    it('lets the operator dismiss the rejected-launch notice', async () => {
-        vi.useRealTimers();
-        mockExecuteLaunch.mockRejectedValue(
-            new ApiError(409, 'The left drum is already ahead. Launch the right drum next.'),
-        );
-        render(<LaunchPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /Burn Left/i }));
-        await screen.findByText('The left drum is already ahead. Launch the right drum next.');
-
-        fireEvent.click(screen.getByRole('button', { name: /close/i }));
-
-        expect(screen.queryByText('The left drum is already ahead. Launch the right drum next.')).not.toBeInTheDocument();
     });
 });

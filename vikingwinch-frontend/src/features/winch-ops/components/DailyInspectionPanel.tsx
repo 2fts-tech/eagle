@@ -1,6 +1,6 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useState} from 'react';
 import {Box, Button, TextField, Typography} from '@mui/material';
-import {getBroughtForward} from '../api/winchClient.ts';
+import type {BroughtForward, Inspection} from '../../../core/types';
 import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
 import {
     darkTextFieldStyles,
@@ -13,100 +13,36 @@ import {
 import type {SxProps, Theme} from '@mui/material/styles';
 
 interface DailyInspectionPanelProps {
-    onComplete: () => void;
-    onSignDI?: (hours: number) => Promise<void>;
-    onSubmitCorrections?: (corrections: { left: number | null; right: number | null }) => Promise<unknown>;
+    broughtForward: BroughtForward;
+    isSigning: boolean;
+    onSign: (inspection: Inspection) => void;
 }
 
+const describeMissing = ({left, right, hours}: BroughtForward): string | null => {
+    const missing = [
+        left === null && 'left drum',
+        right === null && 'right drum',
+        hours === null && 'hours',
+    ].filter(Boolean);
+    return missing.length > 0 ? `Brought forward data missing: ${missing.join(', ')}.` : null;
+};
+
 export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
-    onComplete,
-    onSignDI,
-    onSubmitCorrections,
+    broughtForward,
+    isSigning,
+    onSign,
 }) => {
-    const {squadronId, operatorSn, winchId} = useSessionIdentity();
+    const {winchId} = useSessionIdentity();
+    const {left: cloudLeft, right: cloudRight, hours: cloudHours} = broughtForward;
     const [leftDrum, setLeftDrum] = useState<string>('');
     const [rightDrum, setRightDrum] = useState<string>('');
     const [hours, setHours] = useState<string>('');
-    const [cloudLeft, setCloudLeft] = useState<number | null>(null);
-    const [cloudRight, setCloudRight] = useState<number | null>(null);
-    const [cloudHours, setCloudHours] = useState<number | null>(null);
-    const [diSigned, setDiSigned] = useState(false);
-    const [isFetching, setIsFetching] = useState(Boolean(winchId));
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const missing = describeMissing(broughtForward);
 
-    const cloudValuesRef = useRef<{ left: number | null; right: number | null; hours: number | null }>({
-        left: null,
-        right: null,
-        hours: null,
-    });
-    const fetchPromiseRef = useRef<Promise<void> | null>(null);
-
-    useEffect(() => {
-        if (!winchId) return;
-        let isMounted = true;
-
-        const promise = (async () => {
-            setIsFetching(true);
-            setError(null);
-            try {
-                const today = new Date();
-                const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-                const bf = await getBroughtForward(winchId, todayStr);
-                if (isMounted) {
-                    const l = bf?.left ?? null;
-                    const r = bf?.right ?? null;
-                    const hrs = bf?.hours ?? null;
-
-                    cloudValuesRef.current.left = l;
-                    cloudValuesRef.current.right = r;
-                    cloudValuesRef.current.hours = hrs;
-                    setCloudLeft(l);
-                    setCloudRight(r);
-                    setCloudHours(hrs);
-
-                    const missing = [
-                        l === null && 'left drum',
-                        r === null && 'right drum',
-                        hrs === null && 'hours',
-                    ].filter((m): m is string => Boolean(m));
-
-                    if (missing.length > 0) {
-                        setError(`Brought forward data missing: ${missing.join(', ')}.`);
-                    }
-                }
-            } catch (e) {
-                console.error('Failed to fetch brought forward data', e);
-                if (isMounted) setError('Failed to retrieve brought forward data.');
-            } finally {
-                if (isMounted) {
-                    setIsFetching(false);
-                }
-            }
-        })();
-
-        fetchPromiseRef.current = promise;
-
-        return () => {
-            isMounted = false;
-        };
-    }, [winchId]);
-
-    const handlePopulateFromCloud = async () => {
-        if (!winchId) return;
-        if (fetchPromiseRef.current) {
-            await fetchPromiseRef.current;
-        }
-        const {left, right, hours: h} = cloudValuesRef.current;
-        if (left !== null) {
-            setLeftDrum(left.toString());
-        }
-        if (right !== null) {
-            setRightDrum(right.toString());
-        }
-        if (h !== null) {
-            setHours(h.toString());
-        }
+    const handlePopulateFromCloud = () => {
+        if (cloudLeft !== null) setLeftDrum(cloudLeft.toString());
+        if (cloudRight !== null) setRightDrum(cloudRight.toString());
+        if (cloudHours !== null) setHours(cloudHours.toString());
     };
 
     const handleDrumKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -153,63 +89,11 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
     const rightDiffers = cloudRight !== null && parsedRight !== null && !isNaN(parsedRight) && parsedRight !== cloudRight;
     const hoursDiffers = cloudHours !== null && parsedHours !== null && !isNaN(parsedHours) && parsedHours !== cloudHours;
 
-    const handleSignDI = async () => {
-        if (!winchId || !squadronId || !operatorSn) return;
-        if (!diSigned && !hasRequiredValues) {
-            setError('Left drum total, right drum total, and hours are required to sign the Daily Inspection.');
-            return;
-        }
-        setIsSubmitting(true);
-        setError(null);
-
-        const leftChanged = parsedLeft !== null && !isNaN(parsedLeft) && (cloudLeft === null || parsedLeft !== cloudLeft);
-        const rightChanged = parsedRight !== null && !isNaN(parsedRight) && (cloudRight === null || parsedRight !== cloudRight);
-        const drumsChanged = leftChanged || rightChanged;
-
-        let signed = diSigned;
-        if (!signed) {
-            try {
-                if (onSignDI) {
-                    if (parsedHours === null) {
-                        setError('Hours are required to sign the Daily Inspection.');
-                        setIsSubmitting(false);
-                        return;
-                    }
-                    await onSignDI(parsedHours);
-                }
-                signed = true;
-                setDiSigned(true);
-            } catch (e) {
-                console.error('Failed to sign DI', e);
-                setError('Failed to submit Daily Inspection.');
-                setIsSubmitting(false);
-                return;
-            }
-        }
-
-        if (drumsChanged && onSubmitCorrections) {
-            try {
-                await onSubmitCorrections({
-                    left: leftChanged ? parsedLeft : null,
-                    right: rightChanged ? parsedRight : null,
-                });
-            } catch (e) {
-                console.error('Failed to submit drum corrections', e);
-                setError('Failed to submit drum corrections.');
-                setIsSubmitting(false);
-                return;
-            }
-        }
-
-        setIsSubmitting(false);
-        onComplete();
-    };
-
     return (
         <Box sx={[glassPanelSx, {maxWidth: 540, gap: 3}] as SxProps<Theme>}>
-            {error && (
+            {missing && (
                 <Typography variant="body2" sx={errorBannerSx}>
-                    {error}
+                    {missing}
                 </Typography>
             )}
             <Typography variant="h2">
@@ -228,7 +112,7 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
                 variant="outlined"
                 color="primary"
                 onClick={handlePopulateFromCloud}
-                disabled={isFetching || isSubmitting}
+                disabled={isSigning}
                 sx={{
                     borderRadius: '20px',
                     px: 3,
@@ -298,7 +182,7 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
                     value={hours}
                     onChange={handleHoursChange}
                     onKeyDown={handleHoursKeyDown}
-                    disabled={diSigned || isSubmitting}
+                    disabled={isSigning}
                     required
                     type="number"
                     slotProps={{ htmlInput: { min: 0, step: 'any' } }}
@@ -314,16 +198,16 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
             <Button
                 variant="contained"
                 color="success"
-                disabled={isSubmitting || isFetching || (!diSigned && !hasRequiredValues)}
-                onClick={handleSignDI}
+                disabled={isSigning || !hasRequiredValues}
+                onClick={() => {
+                    if (hasRequiredValues) onSign({left: parsedLeft, right: parsedRight, hours: parsedHours});
+                }}
                 sx={[
                     glowingPrimaryButtonSx,
                     {py: 2, px: 5},
                 ] as SxProps<Theme>}
             >
-                {isSubmitting
-                    ? (diSigned ? 'Submitting...' : 'Signing...')
-                    : (diSigned ? 'Submit Drum Corrections' : 'Sign DI')}
+                {isSigning ? 'Signing...' : 'Sign DI'}
             </Button>
         </Box>
     );

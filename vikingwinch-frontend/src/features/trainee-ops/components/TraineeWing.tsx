@@ -2,12 +2,10 @@ import React from "react";
 import {Box, ButtonBase, Stack, Typography} from '@mui/material';
 import {ActiveDriverToggle} from './ActiveDriverToggle';
 
-import type {OperatorRead} from '../../../core/types';
 import {traineeWingSx, traineeWingWidth, wingPanel, wingPanelButton} from "../../../themes/styles.ts";
 
 
 interface TraineeWingProps {
-    children?: React.ReactNode;
     open: boolean;
     onToggle: () => void;
     isLoading: boolean;
@@ -17,8 +15,6 @@ interface TraineeWingProps {
     traineeSn: string | null;
     traineeName?: string;
     ActiveDriverSn: string;
-    operators: OperatorRead[];
-    isFetchingOperators: boolean;
     setActiveDriver: (sn: string) => void;
 }
 
@@ -31,7 +27,6 @@ export const TraineeWing: React.FC<TraineeWingProps> = ({
                                                             traineeName,
                                                             ActiveDriverSn,
                                                             setActiveDriver,
-children,
                                                         }) => {
     return (
         <Box
@@ -73,7 +68,6 @@ children,
                                 value={ActiveDriverSn}
                                 onChange={setActiveDriver}
                             />
-                            {children}
                         </Stack>
                     </Box>
                 </Box>

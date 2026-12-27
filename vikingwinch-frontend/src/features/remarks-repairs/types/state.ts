@@ -1,7 +1,5 @@
-export type PanelType = 'remarks' | 'repairs' | null;
-
 export interface DrumLaunchTarget {
-    id: number;
+    id: string;
 }
 
 export interface DrumLaunchStatus {

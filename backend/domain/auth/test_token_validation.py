@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
 import auth
-from auth import Principal, get_current_principal
+from auth import Principal, get_current_principal, get_token_subject
 
 ISSUER = "https://clerk.vikingwinch.test"
 AUDIENCE = "vikingwinch_api"
@@ -64,8 +64,8 @@ def _token(key=SIGNING_KEY, algorithm="RS256", kid=None, **overrides) -> str:
 
 
 async def _authenticate(token):
-    return await get_current_principal(
-        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), operators=OPERATORS)
+    subject = await get_token_subject(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
+    return await get_current_principal(subject, OPERATORS)
 
 
 async def _rejection(token) -> HTTPException:
@@ -89,7 +89,7 @@ async def test_valid_clerk_token_resolves_operator(resolver):
 @pytest.mark.asyncio
 async def test_missing_credentials_rejected(resolver):
     with pytest.raises(HTTPException) as error:
-        await get_current_principal(credentials=None, operators=OPERATORS)
+        await get_token_subject(None)
 
     assert error.value.status_code == 401
     assert error.value.detail == "Bearer token required"

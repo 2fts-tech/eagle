@@ -45,6 +45,15 @@ describe('fetchClient', () => {
             expect(error).toMatchObject({ status: 409, message: 'The left drum is already ahead.' });
         });
 
+        it('does not show a list of field errors as the message', async () => {
+            const response = new Response(JSON.stringify({ detail: [{ loc: ['body', 'left'], msg: 'Input should be valid' }] }), {
+                status: 422,
+                headers: { 'content-type': 'application/json' },
+            });
+
+            await expect(handleApiError(response)).rejects.toThrow('HTTP error: 422');
+        });
+
         it('falls back to default HTTP error when json does not have detail', async () => {
             const response = new Response(JSON.stringify({ error: 'other_error' }), {
                 status: 404,

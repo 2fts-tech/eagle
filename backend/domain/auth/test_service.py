@@ -1,6 +1,4 @@
 """Who may use a winch, act as an operator, record launches and reset. No database needed."""
-from datetime import date
-
 import pytest
 
 from core.errors import Forbidden, NotFound
@@ -11,7 +9,6 @@ from domain.operator.entities import Operator
 from domain.winch.entities import Winch
 
 SQN_A, SQN_B = "A VGS", "B VGS"
-DAY = date(2026, 6, 6)
 WINCH = Winch(id=1, registration="W1", squadron_id=SQN_A)
 
 WINCH_REFUSED = "Operator is not authorized for this winch"
@@ -141,10 +138,8 @@ async def test_bypass_may_act_as_any_operator_that_exists(repos):
 ])
 async def test_launches_may_be_recorded_under(latest, operator_sn, repos):
     saved_operators(repos, operator(), operator("TRN"))
-    repos.day_logs.current_sign_on.return_value = latest
 
-    assert await authz.launch_operator(repos, caller(), operator_sn, 1, DAY) == operator(operator_sn)
-    repos.day_logs.current_sign_on.assert_awaited_once_with(1, DAY)
+    assert await authz.launch_operator(repos, caller(), operator_sn, latest) == operator(operator_sn)
 
 
 @pytest.mark.asyncio
@@ -161,36 +156,25 @@ async def test_launches_may_be_recorded_under(latest, operator_sn, repos):
 ])
 async def test_launches_may_not_be_recorded_under(latest, operator_sn, error, message, repos):
     saved_operators(repos, operator(), operator("TRN"), operator("TRN-B", SQN_B))
-    repos.day_logs.current_sign_on.return_value = latest
 
-    await assert_refused(authz.launch_operator(repos, caller(), operator_sn, 1, DAY), error, message)
+    await assert_refused(authz.launch_operator(repos, caller(), operator_sn, latest), error, message)
 
 
 @pytest.mark.asyncio
 async def test_recording_under_your_own_number_still_checks_your_squadron(repos):
     saved_operators(repos, operator(squadron_id=SQN_B))
 
-    await assert_refused(authz.launch_operator(repos, caller(), "OP-A", 1, DAY), Forbidden, OUTSIDE_SQUADRON)
+    await assert_refused(authz.launch_operator(repos, caller(), "OP-A", None), Forbidden, OUTSIDE_SQUADRON)
 
 
 @pytest.mark.asyncio
 async def test_bypass_ignores_who_signed_on(repos):
     saved_operators(repos, operator("OP-B", SQN_B))
-    repos.day_logs.current_sign_on.return_value = sign_on("OP-A2")
 
-    assert await authz.launch_operator(repos, caller(bypass_authorization=True), "OP-B", 1, DAY)
-
-
-# --- Squadrons and administrators ---
+    assert await authz.launch_operator(repos, caller(bypass_authorization=True), "OP-B", sign_on("OP-A2"))
 
 
-def test_a_caller_may_use_only_their_own_squadron():
-    authz.require_squadron(caller(), SQN_A)
-    authz.require_squadron(caller(bypass_authorization=True), SQN_B)
-
-    for principal in (caller(squadron_id=SQN_B), caller(squadron_id="")):
-        with pytest.raises(Forbidden, match="^Squadron is not authorized$"):
-            authz.require_squadron(principal, SQN_A)
+# --- Administrators ---
 
 
 def test_only_listed_operators_are_administrators(monkeypatch):
