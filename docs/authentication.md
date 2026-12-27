@@ -30,10 +30,10 @@ Clerk authentication and API authentication are separate concepts:
 - The Clerk session establishes that the browser user is signed in.
 - A Clerk JWT template creates a token intended for the Viking Winch API.
 
-The template name is configurable through `VITE_CLERK_JWT_TEMPLATE` and defaults to `vikingwinch_api`:
+The template name is configurable through `VITE_CLERK_JWT_TEMPLATE` and defaults to `eagle_api`:
 
 ```text
-VITE_CLERK_JWT_TEMPLATE=vikingwinch_api
+VITE_CLERK_JWT_TEMPLATE=eagle_api
 ```
 
 When `App` mounts, it registers a token provider with `setApiTokenProvider`. That provider calls:
@@ -46,7 +46,7 @@ The template must produce a token whose issuer, audience, and signing keys match
 
 ```text
 CLERK_ISSUER=https://your-clerk-issuer
-CLERK_AUDIENCE=vikingwinch_api
+CLERK_AUDIENCE=eagle_api
 CLERK_JWKS_URL=https://your-clerk-issuer/.well-known/jwks.json
 ```
 
@@ -222,7 +222,7 @@ CLERK_SECRET_KEY=...
 The frontend needs:
 
 ```text
-VITE_CLERK_JWT_TEMPLATE=vikingwinch_api
+VITE_CLERK_JWT_TEMPLATE=eagle_api
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=...
 VITE_API_URL=...
 ```
@@ -259,7 +259,7 @@ Invited user signs in to Clerk (email or Microsoft)
 Clerk session is available in the React app
         |
         v
-getToken({ template: "vikingwinch_api" })
+getToken({ template: "eagle_api" })
         |
         v
 apiFetch adds Authorization: Bearer <JWT>

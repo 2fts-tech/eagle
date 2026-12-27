@@ -67,14 +67,14 @@ describe('App', () => {
         expect(screen.getByTestId('login-page')).toBeInTheDocument();
     });
 
-    it('registers a Clerk token provider for the vikingwinch_api JWT template', async () => {
+    it('registers a Clerk token provider for the eagle_api JWT template', async () => {
         mockUseUser.mockReturnValue({isLoaded: true, isSignedIn: false, user: null});
 
         render(<App/>);
         const provider = vi.mocked(setApiTokenProvider).mock.calls[0][0]!;
         await provider();
 
-        expect(mockGetToken).toHaveBeenCalledWith({template: 'vikingwinch_api'});
+        expect(mockGetToken).toHaveBeenCalledWith({template: 'eagle_api'});
     });
 
     it('opens the operational app for the authenticated operator returned by the API', async () => {

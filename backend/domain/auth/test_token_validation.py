@@ -13,7 +13,7 @@ import auth
 from auth import Principal, get_current_principal, get_token_subject
 
 ISSUER = "https://clerk.vikingwinch.test"
-AUDIENCE = "vikingwinch_api"
+AUDIENCE = "eagle_api"
 SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OPERATORS = SimpleNamespace(resolve=None)

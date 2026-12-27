@@ -10,7 +10,7 @@ import {setApiTokenProvider} from '../core/http/fetchClient';
 import {getHome} from '../core/http/homeClient';
 import type {Home} from '../core/types';
 
-const CLERK_JWT_TEMPLATE = import.meta.env.VITE_CLERK_JWT_TEMPLATE || 'vikingwinch_api';
+const CLERK_JWT_TEMPLATE = import.meta.env.VITE_CLERK_JWT_TEMPLATE || 'eagle_api';
 
 /**
  * Root component. Clerk is the sole identity provider; Microsoft accounts sign in through Clerk's Microsoft connection.
