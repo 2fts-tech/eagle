@@ -1,8 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from core.schemas import ORMModel, UtcDatetime
+from core.schemas import ORMModel
 from domain.day_log.entities import Stage
 from domain.launch.schema import LaunchView
 from domain.user.schema import Person
@@ -49,7 +49,7 @@ class Today(BaseModel):
 class ExportSignOn(BaseModel):
     operator: Person
     trainee: Person | None
-    signed_on_at: UtcDatetime
+    signed_on_at: datetime
 
 
 class ExportRepair(BaseModel):

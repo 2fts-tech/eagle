@@ -1,119 +1,121 @@
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import call
 
 import pytest
-from sqlalchemy import func, select
 
-from conftest import TestingSessionLocal
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
-from database.transaction import TransactionRunner
-from domain.day_log.model import Day_Log
-from domain.launch.model import Launch
-from domain.repositories import Repos
+from domain.day_log.entities import Day, Finish
+from domain.launch.entities import Launch
 from domain.reset.service import ResetService
-from domain.squadron.model import Squadron
-from domain.user.model import User
-from domain.winch.model import Winch
+from domain.winch.entities import Counters, Winch
 
 ADMIN = Principal(subject="admin", squadron_id="testvgs", operator_sn="ADMIN-1")
+NOW = datetime(2026, 6, 6, 23, 30, 0, tzinfo=timezone.utc)
+YESTERDAY = NOW - timedelta(days=1)
 
 
 @pytest.fixture(autouse=True)
 def one_admin(monkeypatch):
     monkeypatch.setenv("ADMIN_OPERATOR_SERVICE_NOS", "ADMIN-1")
+    monkeypatch.setenv("ENVIRONMENT", "preview")
+
+
+@pytest.fixture
+def reset(repos, tx):
+    repos.winches.get.side_effect = {
+        winch_id: Winch(id=winch_id, registration=f"W{winch_id}", squadron_id="testvgs") for winch_id in (101, 102)
+    }.get
+    repos.days.list_dates.return_value = [date(2026, 6, 5), date(2026, 6, 6)]
+    return ResetService(tx, now=lambda: NOW)
 
 
 def assert_nothing_changed(repos) -> None:
-    for repository in (repos.day_logs, repos.launches):
-        repository.delete_for_winches.assert_not_awaited()
-        repository.add.assert_not_awaited()
+    for write in (repos.days.delete, repos.days.create, repos.winches.save_counters):
+        write.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_reset_is_idempotent_with_hardcoded_test_state(db_session, monkeypatch):
-    monkeypatch.setenv("ENVIRONMENT", "preview")
-    db_session.add_all(
-        [
-            Squadron(id="testvgs"),
-            User(
-                service_no="ADMIN-1",
-                auth_subject="admin",
-                name="Admin",
-                squadron_id="testvgs",
-            ),
-            Winch(id=101, registration="First", squadron_id="testvgs"),
-            Winch(id=102, registration="Second", squadron_id="testvgs"),
-        ]
-    )
-    await db_session.commit()
-    reset = ResetService(TransactionRunner(TestingSessionLocal, Repos))
+async def test_a_reset_leaves_yesterday_finished_and_nothing_else(db, runner):
+    for winch_id in (101, 102, 103):
+        await db.document(f"winches/{winch_id}").set({"registration": f"W{winch_id}", "squadron_id": "testvgs"})
+        for day in ("2026-06-01", "2026-06-05", "2026-06-06"):
+            await db.document(f"winches/{winch_id}/days/{day}").set({"old": True})
+    reset = ResetService(runner, now=lambda: NOW)
 
-    first_result = await reset.reset(ADMIN)
-    second_result = await reset.reset(ADMIN)
+    results = [await reset.reset(ADMIN) for _ in range(2)]
 
-    assert first_result == second_result
-    logs = (await db_session.scalars(select(Day_Log).order_by(Day_Log.winch_id))).all()
-    launches = (await db_session.scalars(select(Launch).order_by(Launch.winch_id, Launch.drum))).all()
-    assert {log.winch_id: log.hours for log in logs} == {101: 315.6, 102: 285.1}
-    assert all(log.type == "finish_day" for log in logs)
-    assert all(log.timestamp.date() < datetime.now().date() for log in logs)
-    assert len(launches) == 4
-    assert {
-        (launch.winch_id, launch.drum): launch.launch_number
-        for launch in launches
-    } == {
-        (101, "left"): 3156,
-        (101, "right"): 3142,
-        (102, "left"): 3156,
-        (102, "right"): 3142,
-    }
-    assert {(row.squadron_id, row.operator_sn) for row in (*logs, *launches)} == {("testvgs", "ADMIN-1")}
-    assert await db_session.scalar(select(func.count()).select_from(Day_Log)) == 2
-    assert await db_session.scalar(select(func.count()).select_from(Launch)) == 4
+    assert results == [{"squadron_id": "testvgs", "winches_reset": 2, "finish_day": "2026-06-05",
+                        "launches_created": 4}] * 2
+    for winch_id, hours in ((101, 315.6), (102, 285.1)):
+        assert await runner.read(lambda repos: repos.days.list_dates(winch_id)) == [YESTERDAY.date()]
+        day = await runner.read(lambda repos: repos.days.get(winch_id, YESTERDAY.date()))
+        # Both launches have the same time, so they can come back in either order.
+        assert replace(day, launches=sorted(day.launches, key=lambda launch: launch.drum)) == Day(
+            winch_id=winch_id, date=YESTERDAY.date(), squadron_id="testvgs",
+            brought_forward=Counters(left=3155, right=3141, hours=None),
+            sign_ons=[], finish_day=Finish(timestamp=YESTERDAY, service_no="ADMIN-1", hours=hours),
+            launches=[
+                Launch(id="left", number=3156, drum="left", launched_at=YESTERDAY, operator_sn="ADMIN-1"),
+                Launch(id="right", number=3142, drum="right", launched_at=YESTERDAY, operator_sn="ADMIN-1"),
+            ],
+        )
+        winch = await runner.read(lambda repos: repos.winches.get(winch_id))
+        assert winch.counters == Counters(left=3156, right=3142, hours=hours)
+    assert len(await runner.read(lambda repos: repos.days.list_dates(103))) == 3
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("environment", ["local", "PREVIEW"])
-async def test_a_reset_that_runs_twice_repeats_itself_exactly(environment, repos, tx, monkeypatch):
+async def test_a_reset_that_runs_twice_repeats_itself_exactly(environment, repos, tx, reset, monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", environment)
     tx.times = 2  # a database that retries runs it all again
 
-    before = datetime.now() - timedelta(days=1)
-    result = await ResetService(tx).reset(ADMIN)
-    after = datetime.now() - timedelta(days=1)
+    await reset.reset(ADMIN)
 
-    for repository, rows in ((repos.day_logs, 2), (repos.launches, 4)):
-        assert repository.delete_for_winches.await_args_list == [call("testvgs", (101, 102))] * 2
-        saved = [added.args[0] for added in repository.add.await_args_list]
-        assert len(saved) == rows * 2
-        assert saved[:rows] == saved[rows:]
-        assert all(before <= row.timestamp <= after for row in saved)
-        # Old rows go first, or the reset would delete its own.
-        assert [name for name, *_ in repository.mock_calls] == (["delete_for_winches"] + ["add"] * rows) * 2
-    assert result["finish_day"] in {before.date().isoformat(), after.date().isoformat()}
+    for write, calls in ((repos.days.create, 2), (repos.winches.save_counters, 2)):
+        saved = write.await_args_list
+        assert len(saved) == calls * 2
+        assert saved[:calls] == saved[calls:]
+    assert repos.days.delete.await_args_list == [
+        call(winch_id, date(2026, 6, day)) for winch_id in (101, 102) for day in (5, 6)
+    ] * 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("found", [None, Winch(id=102, registration="W102", squadron_id="A VGS")],
+                         ids=["missing", "in-another-squadron"])
+async def test_a_reset_needs_both_test_winches(found, repos, reset):
+    repos.winches.get.side_effect = {
+        101: Winch(id=101, registration="W101", squadron_id="testvgs"), 102: found,
+    }.get
+
+    with pytest.raises(NotFound, match="^Winch not found$"):
+        await reset.reset(ADMIN)
+    assert_nothing_changed(repos)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("environment", ["production", "", None])
-async def test_reset_is_unavailable_outside_development(environment, repos, tx, monkeypatch):
+async def test_reset_is_unavailable_outside_development(environment, repos, reset, monkeypatch):
     if environment is None:
         monkeypatch.delenv("ENVIRONMENT", raising=False)
     else:
         monkeypatch.setenv("ENVIRONMENT", environment)
 
     with pytest.raises(NotFound, match="^Development reset is unavailable$"):
-        await ResetService(tx).reset(ADMIN)
+        await reset.reset(ADMIN)
     assert_nothing_changed(repos)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("environment", ["local", "production"])
 @pytest.mark.parametrize("operator_sn", ["OP-A", None])
-async def test_only_an_admin_learns_whether_the_reset_is_available(environment, operator_sn, repos, tx, monkeypatch):
+async def test_only_an_admin_learns_whether_the_reset_is_available(environment, operator_sn, repos, reset, monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", environment)
     caller = Principal(subject="user", squadron_id="testvgs", operator_sn=operator_sn, bypass_authorization=True)
 
     with pytest.raises(Forbidden, match="^Administrator access is required$"):
-        await ResetService(tx).reset(caller)
+        await reset.reset(caller)
     assert_nothing_changed(repos)

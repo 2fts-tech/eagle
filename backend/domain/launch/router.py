@@ -23,7 +23,7 @@ async def create_launch(
 @router.delete("/{launch_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def undo_launch(
     winch_id: int,
-    launch_id: int,
+    launch_id: str,
     launches: LaunchService = Depends(get_launch_service),
     principal: Principal = Depends(get_current_principal),
 ):
@@ -32,10 +32,10 @@ async def undo_launch(
 
 # Nothing saves remarks or repairs until #156, so these refuse instead of seeming to work.
 @router.post("/{launch_id}/remarks", response_model=LaunchView, status_code=status.HTTP_201_CREATED)
-async def add_remark(winch_id: int, launch_id: int, payload: RemarkCreate):
+async def add_remark(winch_id: int, launch_id: str, payload: RemarkCreate):
     raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Remarks cannot be saved yet")
 
 
 @router.post("/{launch_id}/repairs", response_model=LaunchView, status_code=status.HTTP_201_CREATED)
-async def add_repair(winch_id: int, launch_id: int, payload: RepairCreate):
+async def add_repair(winch_id: int, launch_id: str, payload: RepairCreate):
     raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Repairs cannot be saved yet")

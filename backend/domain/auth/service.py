@@ -2,7 +2,7 @@ import os
 
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
-from domain.day_log.entities import DayLog
+from domain.day_log.entities import SignOn
 from domain.repositories import Repos
 from domain.user.entities import User
 from domain.winch.entities import Winch
@@ -12,13 +12,7 @@ class AuthorizationService:
     """Checks what a signed-in user may do. Other services call it inside their transactions."""
 
     async def winch(self, repos: Repos, principal: Principal, winch_id: int) -> Winch:
-        return await self._check_winch(repos, principal, await repos.winches.get(winch_id))
-
-    async def lock_winch(self, repos: Repos, principal: Principal, winch_id: int) -> Winch:
-        """Like winch, but first waits for any other transaction holding this winch to finish."""
-        return await self._check_winch(repos, principal, await repos.winches.lock(winch_id))
-
-    async def _check_winch(self, repos: Repos, principal: Principal, winch: Winch | None) -> Winch:
+        winch = await repos.winches.get(winch_id)
         if winch is None:
             raise NotFound("Winch not found")
         if principal.bypass_authorization:
@@ -39,7 +33,7 @@ class AuthorizationService:
         return self._check_squadron(principal, user)
 
     async def launch_operator(
-        self, repos: Repos, principal: Principal, operator_sn: str, sign_on: DayLog | None
+        self, repos: Repos, principal: Principal, operator_sn: str, sign_on: SignOn | None
     ) -> User:
         """Check the operator a launch is recorded under.
 
@@ -51,7 +45,7 @@ class AuthorizationService:
         """
         if principal.bypass_authorization:
             return await self.user(repos, principal, operator_sn)
-        if sign_on is not None and sign_on.operator_sn != principal.operator_sn:
+        if sign_on is not None and sign_on.service_no != principal.operator_sn:
             raise Forbidden("Another operator has signed on to this winch")
         if operator_sn == principal.operator_sn:
             return await self.user(repos, principal, operator_sn)

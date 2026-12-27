@@ -1,16 +1,17 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import asdict
 from datetime import date, datetime
 
 from core.clock import utc_now
 from core.principal import Principal
-from database.transaction import TransactionRunner
+from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
 from domain.day_log.entities import DayProgress
 from domain.launch.entities import Drum
 from domain.launch.schema import LaunchView
 from domain.repositories import Repos
-from domain.user.entities import User
 from domain.user.schema import Person
+from domain.winch.entities import Winch
 from domain.winch.schema import (
     BroughtForward,
     DrumNumbers,
@@ -24,10 +25,15 @@ from domain.winch.schema import (
 )
 
 
-def _find_people(users: list[User]) -> Callable[[str], Person]:
-    """Look people up by service number. Anyone who has left the squadron is named by theirs."""
-    names = {user.service_no: user.name for user in users}
-    return lambda service_no: Person(service_no=service_no, name=names.get(service_no, service_no))
+async def _find_people(
+    repos: Repos, winch: Winch, service_nos: Iterable[str | None]
+) -> Callable[[str | None], Person | None]:
+    """Look up the people a winch's records name. Anyone who has left its squadron is named by service number."""
+    users = await repos.users.list_by_service_no([service_no for service_no in service_nos if service_no])
+    names = {user.service_no: user.name for user in users if user.squadron_id == winch.squadron_id}
+    return lambda service_no: (
+        Person(service_no=service_no, name=names.get(service_no, service_no)) if service_no else None
+    )
 
 
 class WinchService:
@@ -37,28 +43,29 @@ class WinchService:
         self._authz = AuthorizationService()
 
     async def export(self, principal: Principal, winch_id: int, day: date) -> WinchExport:
-        return await self._tx.run(lambda repos: self._export(repos, principal, winch_id, day))
+        return await self._tx.read(lambda repos: self._export(repos, principal, winch_id, day))
 
     async def today(self, principal: Principal, winch_id: int) -> Today:
-        return await self._tx.run(lambda repos: self._today(repos, principal, winch_id))
+        return await self._tx.read(lambda repos: self._today(repos, principal, winch_id))
 
-    async def _export(self, repos: Repos, principal: Principal, winch_id: int, day: date) -> WinchExport:
+    async def _export(self, repos: Repos, principal: Principal, winch_id: int, wanted: date) -> WinchExport:
         winch = await self._authz.winch(repos, principal, winch_id)
-        logs = await repos.day_logs.list_for_day(winch_id, day)
-        launches = await repos.launches.list_for_day(winch_id, day)
-        person = _find_people(await repos.users.list_for_squadron(winch.squadron_id))
-        progress = DayProgress(logs)
-        if progress.finish:
-            # Only the next inspection's corrections can be dated after the finish, and they are not launches.
-            launches = [launch for launch in launches if launch.timestamp <= progress.finish.timestamp]
+        day = await repos.days.get(winch_id, wanted)
+        progress = DayProgress(day)
+        inspection, cable_check, finish = progress.inspection, progress.cable_check, progress.finish
+        sign_ons = day.sign_ons if day else []
+        launches = day.launches if day else []
+        person = await _find_people(repos, winch, [
+            inspection and inspection.service_no,
+            cable_check and cable_check.service_no,
+            *(sign_on.service_no for sign_on in sign_ons),
+            *(sign_on.trainee for sign_on in sign_ons),
+            *(launch.operator_sn for launch in launches),
+        ])
 
         def on_drum(drum: Drum) -> list[ExportLaunch]:
             return [
-                ExportLaunch(
-                    number=launch.launch_number,
-                    is_burn=launch.is_burn,
-                    driver=person(launch.operator_sn),
-                )
+                ExportLaunch(number=launch.number, is_burn=launch.is_burn, driver=person(launch.operator_sn))
                 for launch in launches
                 if launch.drum == drum
             ]
@@ -66,52 +73,45 @@ class WinchService:
         return WinchExport(
             squadron_id=winch.squadron_id,
             winch=winch,
-            day=day,
+            day=wanted,
             brought_forward=DrumNumbers(
-                left=await repos.launches.last_number_before(winch_id, "left", day),
-                right=await repos.launches.last_number_before(winch_id, "right", day),
+                left=day.brought_forward.left if day else None,
+                right=day.brought_forward.right if day else None,
             ),
-            inspection_hours=progress.inspection and progress.inspection.hours,
-            finish_hours=progress.finish and progress.finish.hours,
-            inspected_by=progress.inspection and person(progress.inspection.operator_sn),
-            cable_checked_by=progress.cable_check and person(progress.cable_check.operator_sn),
+            inspection_hours=inspection and inspection.hours,
+            finish_hours=finish and finish.hours,
+            inspected_by=inspection and person(inspection.service_no),
+            cable_checked_by=cable_check and person(cable_check.service_no),
             sign_ons=[
                 ExportSignOn(
-                    operator=person(log.operator_sn),
-                    trainee=person(log.trainee) if log.trainee else None,
-                    signed_on_at=log.timestamp,
+                    operator=person(sign_on.service_no),
+                    trainee=person(sign_on.trainee),
+                    signed_on_at=sign_on.timestamp,
                 )
-                for log in logs
-                if log.type == "sign_on"
+                for sign_on in sign_ons
             ],
             launches=ExportLaunches(left=on_drum("left"), right=on_drum("right")),
         )
 
     async def _today(self, repos: Repos, principal: Principal, winch_id: int) -> Today:
         winch = await self._authz.winch(repos, principal, winch_id)
-        day = self._now().date()
-        progress = DayProgress(await repos.day_logs.list_for_day(winch_id, day))
-        launches = await repos.launches.list_for_day(winch_id, day)
-        person = _find_people(await repos.users.list_for_squadron(winch.squadron_id))
+        today = self._now().date()
+        day = await repos.days.get(winch_id, today)
+        progress = DayProgress(day)
         sign_on = progress.sign_on
+        person = await _find_people(repos, winch, [sign_on.service_no, sign_on.trainee] if sign_on else [])
 
         def on_drum(drum: Drum) -> list[LaunchView]:
-            return [LaunchView.of(launch) for launch in launches if launch.drum == drum]
+            return [LaunchView.of(launch) for launch in day.launches if launch.drum == drum] if day else []
 
         return Today(
             winch=winch,
-            day=day,
+            day=today,
             stage=progress.stage_for(principal.operator_sn),
-            brought_forward=BroughtForward(
-                left=await repos.launches.last_number_before(winch_id, "left", day),
-                right=await repos.launches.last_number_before(winch_id, "right", day),
-                hours=await repos.day_logs.latest_hours_before(winch_id, day),
-            ),
+            brought_forward=BroughtForward(**asdict(day.brought_forward if day else winch.counters)),
             inspection_hours=progress.inspection and progress.inspection.hours,
             finish_hours=progress.finish and progress.finish.hours,
             cable_check_signed=progress.cable_check is not None,
-            signed_on=sign_on and SignedOn(
-                operator=person(sign_on.operator_sn), trainee=person(sign_on.trainee) if sign_on.trainee else None
-            ),
+            signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee=person(sign_on.trainee)),
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
         )

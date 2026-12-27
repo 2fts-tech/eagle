@@ -2,11 +2,12 @@ import os
 
 from fastapi import FastAPI, Request, status, Depends
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError, InterfaceError
 from fastapi.middleware.cors import CORSMiddleware
 
-from core.errors import Conflict, DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable
-from database.session import get_db, ping
+from core.errors import (
+    Conflict, DatabaseUnavailable, DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable,
+)
+from dependencies import get_transaction_runner
 from domain.day_log.router import router as day_log_router
 from domain.home.router import router as home_router
 from domain.launch.router import router as launch_router
@@ -64,13 +65,13 @@ app.add_middleware(
 )
 
 
-app.add_exception_handler(OperationalError, db_unavailable_handler)
-app.add_exception_handler(InterfaceError, db_unavailable_handler)
+app.add_exception_handler(DatabaseUnavailable, db_unavailable_handler)
 app.add_exception_handler(DomainError, domain_error_handler)
 
 @app.get("/health", tags=["meta"])
-async def health(db=Depends(get_db)):
-    await ping(db)
+async def health(tx=Depends(get_transaction_runner)):
+    """Reads one record, which need not exist, to see whether the database answers."""
+    await tx.read(lambda repos: repos.squadrons.exists("health"))
     return {"status": "ok"}
 
 app.include_router(day_log_router)

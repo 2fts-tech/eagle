@@ -4,11 +4,11 @@ from datetime import date, datetime, timezone
 import pytest
 
 from core.principal import Principal
-from domain.day_log.entities import DayLog
+from domain.day_log.entities import Day, Inspection
 from domain.home.schema import Home, HomeWinch
 from domain.home.service import HomeService
 from domain.user.entities import User
-from domain.winch.entities import Winch
+from domain.winch.entities import Counters, Winch
 
 # Already the next day in the UK, but not in UTC.
 NOW = datetime(2026, 6, 6, 23, 30, 0, tzinfo=timezone.utc)
@@ -23,13 +23,14 @@ def home(repos, tx):
 
 
 @pytest.mark.asyncio
-async def test_home_shows_the_operator_and_each_winchs_own_status(repos, home):
+async def test_home_shows_the_operator_and_each_winchs_own_status(repos, tx, home):
     repos.winches.list_for_squadron.return_value = [
         Winch(id=1, registration="W1", squadron_id="A VGS"), Winch(id=2, registration="W2", squadron_id="A VGS"),
     ]
-    repos.day_logs.list_for_squadron_day.return_value = [
-        DayLog(id=1, squadron_id="A VGS", winch_id=2, type="di", timestamp=datetime(2026, 6, 6, 9, 0, 0),
-               operator_sn="OP-A", trainee=None, hours=None),
+    repos.days.list_for_winches.return_value = [
+        Day(winch_id=2, date=date(2026, 6, 6), squadron_id="A VGS", brought_forward=Counters(), launches=[],
+            sign_ons=[],
+            inspection=Inspection(timestamp=NOW, service_no="OP-A", hours=1)),
     ]
 
     assert await home.get(CALLER) == Home(operator=OP_A, winches=[
@@ -37,7 +38,8 @@ async def test_home_shows_the_operator_and_each_winchs_own_status(repos, home):
         HomeWinch(id=2, registration="W2", status="di_complete"),
     ])
     repos.winches.list_for_squadron.assert_awaited_once_with("A VGS")
-    repos.day_logs.list_for_squadron_day.assert_awaited_once_with("A VGS", date(2026, 6, 6))
+    repos.days.list_for_winches.assert_awaited_once_with([1, 2], date(2026, 6, 6))
+    assert tx.used == {"read"}
 
 
 @pytest.mark.asyncio

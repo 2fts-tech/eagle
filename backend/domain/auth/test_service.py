@@ -1,10 +1,12 @@
 """Who may use a winch, act as an operator, record launches and reset. No database needed."""
+from datetime import datetime, timezone
+
 import pytest
 
 from core.errors import Forbidden, NotFound
 from core.principal import Principal
 from domain.auth.service import AuthorizationService
-from domain.day_log.entities import DayLog
+from domain.day_log.entities import SignOn
 from domain.user.entities import User
 from domain.winch.entities import Winch
 
@@ -26,9 +28,9 @@ def user(service_no: str = "OP-A", squadron_id: str = SQN_A) -> User:
     return User(service_no=service_no, name=service_no, squadron_id=squadron_id)
 
 
-def sign_on(operator_sn: str = "OP-A", trainee: str | None = None) -> DayLog:
-    return DayLog(id=1, squadron_id=SQN_A, winch_id=1, type="sign_on", timestamp=None,
-                  operator_sn=operator_sn, trainee=trainee, hours=None)
+def sign_on(operator_sn: str = "OP-A", trainee: str | None = None) -> SignOn:
+    return SignOn(timestamp=datetime(2026, 6, 6, 9, tzinfo=timezone.utc),
+                  service_no=operator_sn, trainee=trainee)
 
 
 def saved_users(repos, *users: User) -> None:
@@ -44,15 +46,10 @@ async def assert_refused(call, error: type[Exception], message: str) -> None:
 # --- Winches ---
 
 
-@pytest.fixture(params=["winch", "lock_winch"])
-def use_winch(request, repos):
-    """Both methods make the same checks. Only the way they read the winch differs."""
-    read, other = repos.winches.get, repos.winches.lock
-    if request.param == "lock_winch":
-        read, other = other, read
-    read.side_effect = lambda winch_id: {WINCH.id: WINCH}.get(winch_id)
-    yield lambda principal, winch_id=1: getattr(authz, request.param)(repos, principal, winch_id)
-    other.assert_not_awaited()
+@pytest.fixture
+def use_winch(repos):
+    repos.winches.get.side_effect = {WINCH.id: WINCH}.get
+    return lambda principal, winch_id=1: authz.winch(repos, principal, winch_id)
 
 
 @pytest.mark.asyncio

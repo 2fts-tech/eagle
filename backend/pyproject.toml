@@ -1,3 +1,16 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["domain", "tests"]
+
+[tool.ruff.lint]
+extend-select = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"google".msg = "Only the repositories and database/firestore.py may use Google's library."
+
+[tool.ruff.lint.per-file-ignores]
+"database/firestore.py" = ["TID251"]
+"domain/repositories.py" = ["TID251"]
+"domain/*/repository.py" = ["TID251"]
+"**/test_*.py" = ["TID251"]
+"conftest.py" = ["TID251"]

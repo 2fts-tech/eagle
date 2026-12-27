@@ -1,16 +1,16 @@
-from domain.day_log.repository import DayLogRepository
-from domain.launch.repository import LaunchRepository
+from google.cloud.firestore import AsyncClient, AsyncTransaction
+
+from domain.day_log.repository import DayRepository
 from domain.squadron.repository import SquadronRepository
 from domain.user.repository import UserRepository
 from domain.winch.repository import WinchRepository
 
 
 class Repos:
-    """Every repository, sharing one database session and so one transaction."""
+    """Every repository, sharing one transaction."""
 
-    def __init__(self, session):
-        self.squadrons = SquadronRepository(session)
-        self.users = UserRepository(session)
-        self.winches = WinchRepository(session)
-        self.day_logs = DayLogRepository(session)
-        self.launches = LaunchRepository(session)
+    def __init__(self, client: AsyncClient, tx: AsyncTransaction):
+        self.squadrons = SquadronRepository(client, tx)
+        self.users = UserRepository(client, tx)
+        self.winches = WinchRepository(client, tx)
+        self.days = DayRepository(client, tx)

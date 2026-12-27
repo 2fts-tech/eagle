@@ -5,6 +5,7 @@ Launch permissions are in domain/launch/test_authorization_rules.py.
 World: winches 1 and 2 belong to squadrons A and B. OP-A and OP-A2 are in A,
 OP-B is in B. The caller is OP-A.
 """
+import asyncio
 from datetime import datetime, time, timedelta, timezone
 from unittest.mock import patch
 
@@ -13,23 +14,19 @@ import pytest
 import pytest_asyncio
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
 
 import auth
 from auth import Principal, get_current_principal, get_refreshed_principal
-from database.session import get_db
-from domain.day_log.model import Day_Log
-from domain.launch.model import Launch
-from domain.launch.repository import LaunchRepository
-from domain.squadron.model import Squadron
-from domain.user.model import User
-from domain.winch.model import Winch
+from conftest import count_launches, count_steps, save_counters, save_in_day, save_world
+from database.firestore import TransactionRunner
+from dependencies import get_transaction_runner
+from domain.repositories import Repos
+from domain.winch.repository import WinchRepository
 from main import app
 
 SQN_A, SQN_B, SQN_MISSING = "A VGS", "B VGS", "GHOST VGS"
 DAY = "2026-06-06"
-MORNING = datetime(2026, 6, 6, 9, 0, 0)
+MORNING = datetime(2026, 6, 6, 9, 0, 0, tzinfo=timezone.utc)
 
 WINCH_NOT_FOUND = "Winch not found"
 WINCH_REFUSED = "Operator is not authorized for this winch"
@@ -39,19 +36,10 @@ OP_A = {"service_no": "OP-A", "name": "Operator OP-A", "squadron_id": SQN_A}
 
 
 @pytest_asyncio.fixture
-async def world(db_session):
-    db_session.add_all([Squadron(id=sqn) for sqn in (SQN_A, SQN_B)])
-    db_session.add_all([
-        Winch(id=1, registration="W1", squadron_id=SQN_A),
-        Winch(id=2, registration="W2", squadron_id=SQN_B),
-    ])
-    db_session.add_all([
-        User(service_no=sn, auth_subject=f"user_{sn}", name=f"Operator {sn}", squadron_id=sqn)
-        for sn, sqn in [("OP-A", SQN_A), ("OP-A2", SQN_A), ("OP-B", SQN_B)]
-    ])
-    await db_session.commit()
+async def world(db):
+    await save_world(db, {1: SQN_A, 2: SQN_B}, {"OP-A": SQN_A, "OP-A2": SQN_A, "OP-B": SQN_B})
     sign_in()
-    return db_session
+    return db
 
 
 def sign_in(operator_sn: str | None = "OP-A", squadron_id: str = SQN_A, **extra) -> None:
@@ -68,42 +56,36 @@ def assert_refused(response: httpx.Response, status: int, detail: str) -> None:
     assert (response.status_code, response.json()) == (status, {"detail": detail})
 
 
-async def seed_launch(db_session, launch_id: int, **overrides) -> dict:
-    """Save a launch and return it as the API should show it."""
-    values = {
-        "launch_id": launch_id, "launch_number": launch_id, "squadron_id": SQN_A, "winch_id": 1, "drum": "left",
-        "timestamp": MORNING, "operator_sn": "OP-A",
-    }
-    values.update(overrides)
-    db_session.add(Launch(**values))
-    await db_session.commit()
-    return {**values, "timestamp": values["timestamp"].isoformat()}
+async def seed_launch(
+    db, number: int | None, *, winch_id: int = 1, squadron_id: str = SQN_A, timestamp: datetime = MORNING, **values
+) -> None:
+    """Save a launch, whose ID is its place in the day unless another is given."""
+    launch = {"number": number, **values}
+    if "id" not in launch:
+        day = await db.document(f"winches/{winch_id}/days/{timestamp.date()}").get()
+        launch["id"] = str(len(day.to_dict()["launches"]) + 1 if day.exists else 1)
+    await save_in_day(db, timestamp, winch_id, squadron_id, launch=launch)
 
 
-async def seed_log(db_session, log_id: int, **overrides) -> dict:
-    """Save a day log and return it as the API should show it."""
-    values = {
-        "id": log_id, "squadron_id": SQN_A, "winch_id": 1, "type": "sign_on", "timestamp": MORNING,
-        "operator_sn": "OP-A", "trainee": None, "hours": None, **overrides,
-    }
-    db_session.add(Day_Log(**values))
-    await db_session.commit()
-    return {**values, "timestamp": values["timestamp"].isoformat()}
+async def seed_step(
+    db, step: str, *, winch_id: int = 1, squadron_id: str = SQN_A, timestamp: datetime = MORNING, **values
+) -> None:
+    await save_in_day(db, timestamp, winch_id, squadron_id, **{step: values})
 
 
-async def open_today(db_session) -> None:
+async def open_today(db) -> None:
     """Sign today's inspection and cable check, so launches are allowed."""
     now = datetime.now(timezone.utc)
-    await seed_log(db_session, 901, type="di", timestamp=now)
-    await seed_log(db_session, 902, type="cable_check", timestamp=now)
+    await seed_step(db, "inspection", timestamp=now)
+    await seed_step(db, "cable_check", timestamp=now)
 
 
 async def record_launch(**overrides) -> httpx.Response:
     return await call("POST", "/winches/1/launches", json={"drum": "left", "is_burn": False, "driver_sn": "OP-A", **overrides})
 
 
-async def count(db_session, model) -> int:
-    return await db_session.scalar(select(func.count()).select_from(model))
+async def count_users(db) -> int:
+    return len([user async for user in db.collection("users").stream()])
 
 
 # --- Every endpoint that names a winch ---
@@ -131,10 +113,10 @@ async def test_a_missing_winch_is_refused(method, path, body, world):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("method", "path", "body"), WINCH_ENDPOINTS)
 async def test_another_squadrons_winch_is_refused(method, path, body, world):
-    await seed_launch(world, 1, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B")
+    await seed_launch(world, 1, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B", timestamp=datetime.now(timezone.utc))
 
     assert_refused(await call(method, path.format(winch=2), json=body), 403, WINCH_REFUSED)
-    assert (await count(world, Launch), await count(world, Day_Log)) == (1, 0)
+    assert (await count_launches(world), await count_steps(world)) == (1, 0)
 
 
 # --- Home ---
@@ -143,13 +125,13 @@ async def test_another_squadrons_winch_is_refused(method, path, body, world):
 @pytest.mark.asyncio
 async def test_home_shows_the_operator_and_how_far_each_of_their_winches_has_got(world):
     now = datetime.now(timezone.utc)
-    world.add_all([Winch(id=winch_id, registration=f"W{winch_id}", squadron_id=SQN_A) for winch_id in (3, 4, 5)])
-    await seed_log(world, 1, winch_id=3, type="di", timestamp=now)
-    await seed_log(world, 2, winch_id=4, type="di", timestamp=now)
-    await seed_log(world, 3, winch_id=4, type="sign_on", timestamp=now)
-    await seed_log(world, 4, winch_id=5, type="finish_day", timestamp=now)
-    await seed_log(world, 5, winch_id=1, type="finish_day", timestamp=now - timedelta(days=1))
-    await seed_log(world, 6, winch_id=2, type="di", timestamp=now, squadron_id=SQN_B)
+    await save_world(world, {3: SQN_A, 4: SQN_A, 5: SQN_A}, {})
+    await seed_step(world, "inspection", winch_id=3, timestamp=now)
+    await seed_step(world, "inspection", winch_id=4, timestamp=now)
+    await seed_step(world, "sign_on", winch_id=4, timestamp=now)
+    await seed_step(world, "finish_day", winch_id=5, timestamp=now)
+    await seed_step(world, "finish_day", winch_id=1, timestamp=now - timedelta(days=1))
+    await seed_step(world, "inspection", winch_id=2, timestamp=now, squadron_id=SQN_B)
 
     response = await call("GET", "/home")
 
@@ -169,15 +151,17 @@ ANN, AMY = ({"service_no": sn, "name": f"Operator {sn}"} for sn in ("OP-A", "OP-
 @pytest.mark.asyncio
 async def test_today_has_everything_a_winch_tab_shows(world):
     today = datetime.now(timezone.utc).date()
-    nine = datetime.combine(today, time(9))
-    await seed_log(world, 1, type="finish_day", hours=315.6, timestamp=nine - timedelta(days=1))
-    await seed_log(world, 2, type="di", hours=316.0, timestamp=nine)
-    await seed_log(world, 3, type="cable_check", timestamp=nine)
-    await seed_log(world, 4, trainee="OP-A2", timestamp=nine)
-    await seed_launch(world, 1, launch_number=3156, timestamp=nine - timedelta(days=1))
-    await seed_launch(world, 2, launch_number=3157, timestamp=nine + timedelta(minutes=15))
-    await seed_launch(world, 3, launch_number=None, timestamp=nine + timedelta(minutes=30), operator_sn="OP-A2")
-    await seed_launch(world, 4, launch_number=1, timestamp=nine + timedelta(minutes=45), drum="right")
+    nine = datetime.combine(today, time(9), timezone.utc)
+    brought_forward = {"left": 3156, "right": None, "hours": 315.6}
+    await seed_step(world, "finish_day", hours=315.6, timestamp=nine - timedelta(days=1))
+    await seed_launch(world, 3156, timestamp=nine - timedelta(days=1))
+    await save_in_day(world, nine, 1, SQN_A, brought_forward=brought_forward)
+    await seed_step(world, "inspection", hours=316.0, timestamp=nine)
+    await seed_step(world, "cable_check", timestamp=nine)
+    await seed_step(world, "sign_on", trainee="OP-A2", timestamp=nine)
+    await seed_launch(world, 3157, id="2", timestamp=nine + timedelta(minutes=15))
+    await seed_launch(world, None, id="3", timestamp=nine + timedelta(minutes=30), operator_sn="OP-A2")
+    await seed_launch(world, 1, id="4", timestamp=nine + timedelta(minutes=45), drum="right")
 
     response = await call("GET", "/winches/1/today")
 
@@ -185,7 +169,7 @@ async def test_today_has_everything_a_winch_tab_shows(world):
         "winch": {"id": 1, "registration": "W1"},
         "day": f"{today}",
         "stage": "launch",
-        "brought_forward": {"left": 3156, "right": None, "hours": 315.6},
+        "brought_forward": brought_forward,
         "inspection_hours": 316.0,
         "finish_hours": None,
         "cable_check_signed": True,
@@ -225,8 +209,8 @@ async def test_today_on_a_winch_that_has_never_been_used(world):
 @pytest.mark.asyncio
 async def test_yesterdays_day_does_not_carry_on_into_today(world):
     yesterday = datetime.now(timezone.utc) - timedelta(days=1)
-    for log_id, log_type in enumerate(("di", "cable_check", "sign_on"), start=1):
-        await seed_log(world, log_id, type=log_type, timestamp=yesterday)
+    for step in ("inspection", "cable_check", "sign_on"):
+        await seed_step(world, step, timestamp=yesterday)
 
     today = (await call("GET", "/winches/1/today")).json()
 
@@ -237,8 +221,8 @@ async def test_yesterdays_day_does_not_carry_on_into_today(world):
 @pytest.mark.asyncio
 async def test_a_finished_winch_shows_its_hours_to_everyone(world):
     now = datetime.now(timezone.utc)
-    await seed_log(world, 1, type="di", hours=316.0, timestamp=now)
-    await seed_log(world, 2, type="finish_day", hours=320.5, timestamp=now)
+    await seed_step(world, "inspection", hours=316.0, timestamp=now)
+    await seed_step(world, "finish_day", hours=320.5, timestamp=now)
     sign_in("OP-A2")
 
     today = (await call("GET", "/winches/1/today")).json()
@@ -294,7 +278,7 @@ async def test_a_step_out_of_order_or_already_taken_is_a_conflict(world):
     for step, body in (("sign-on", {"trainee_sn": None}), ("cable-check", None), ("finish", {"hours": 400})):
         assert_refused(await take(step, body), 409, "The day has already been finished.")
 
-    assert await count(world, Day_Log) == 3
+    assert await count_steps(world) == 3, "each step once"
 
 
 @pytest.mark.asyncio
@@ -304,7 +288,7 @@ async def test_a_step_out_of_order_or_already_taken_is_a_conflict(world):
 ])
 async def test_an_inspection_needs_sensible_numbers(changes, world):
     assert (await take("inspection", {**INSPECTION, **changes})).status_code == 422
-    assert await count(world, Day_Log) == 0
+    assert await count_steps(world) == 0
 
 
 @pytest.mark.asyncio
@@ -320,18 +304,21 @@ async def test_a_step_needs_all_its_values(step, body, world):
 
 @pytest.mark.asyncio
 async def test_no_inspection_is_saved_if_a_correction_fails(world):
-    save = LaunchRepository.add
-
-    async def fail_on_the_right_drum(self, launch):
-        if launch.drum == "right":
-            raise RuntimeError("lost the database")
-        return await save(self, launch)
-
-    with patch.object(LaunchRepository, "add", fail_on_the_right_drum):
+    with patch.object(WinchRepository, "save_counters", autospec=True, side_effect=RuntimeError("lost the database")):
         response = await take("inspection", INSPECTION)
 
     assert response.status_code == 500
-    assert (await count(world, Launch), await count(world, Day_Log)) == (0, 0)
+    assert await count_steps(world) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trainee", ["", "OP-A2/days/x", "..", "__x__"])
+async def test_a_trainee_number_that_cannot_exist_is_refused_like_any_other(trainee, world):
+    await open_today(world)
+
+    assert_refused(await take("sign-on", {"trainee_sn": trainee}), 400,
+                   "The trainee must be another operator in this winch's squadron.")
+    assert await count_steps(world) == 2
 
 
 # --- Launches ---
@@ -360,7 +347,7 @@ async def test_burn_has_no_number_and_uses_none_up(world):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("corrected", [20, 150])
 async def test_next_launch_follows_a_correction_up_or_down(corrected, world):
-    await seed_launch(world, 1, launch_number=100)
+    await save_counters(world, 1, left=100, right=None, hours=None)
 
     await take("inspection", {**INSPECTION, "left": corrected})
     await take("cable-check")
@@ -371,16 +358,16 @@ async def test_next_launch_follows_a_correction_up_or_down(corrected, world):
 @pytest.mark.asyncio
 async def test_launch_under_a_trainee_from_another_squadron_is_refused(world):
     await open_today(world)
-    await seed_log(world, 1, trainee="OP-B", timestamp=datetime.now(timezone.utc))
+    await seed_step(world, "sign_on", trainee="OP-B", timestamp=datetime.now(timezone.utc))
 
     assert_refused(await record_launch(driver_sn="OP-B"), 403, "Operator is outside your authorized squadron")
-    assert await count(world, Launch) == 0
+    assert await count_launches(world) == 0
 
 
 @pytest.mark.asyncio
 async def test_a_new_launch_looks_the_same_as_when_the_day_is_read_again(world):
     await open_today(world)
-    await seed_log(world, 1, trainee="OP-A2", timestamp=datetime.now(timezone.utc))
+    await seed_step(world, "sign_on", trainee="OP-A2", timestamp=datetime.now(timezone.utc))
 
     recorded = await record_launch(driver_sn="OP-A2")
 
@@ -398,13 +385,22 @@ async def test_a_launch_needs_a_drum_and_a_driver(changes, world):
     await open_today(world)
 
     assert (await record_launch(**changes)).status_code == 422
-    assert await count(world, Launch) == 0
+    assert await count_launches(world) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("driver", ["", "OP-A/days/x", "..", "__x__"])
+async def test_a_driver_number_that_cannot_exist_is_refused_like_any_other(driver, world):
+    await open_today(world)
+
+    assert_refused(await record_launch(driver_sn=driver), 404, "Operator not found")
+    assert await count_launches(world) == 0
 
 
 # --- Undo ---
 
 
-async def undo(launch_id: int | str) -> httpx.Response:
+async def undo(launch_id: str) -> httpx.Response:
     return await call("DELETE", f"/winches/1/launches/{launch_id}")
 
 
@@ -427,22 +423,22 @@ async def test_undoing_the_latest_launch_frees_its_number(is_burn, world):
 async def test_only_todays_latest_launch_on_a_drum_can_be_undone(world):
     refused = "Only the latest launch on a drum can be undone, and this one no longer is."
     now = datetime.now(timezone.utc)
-    await seed_launch(world, 1, winch_id=2, squadron_id=SQN_B, timestamp=now)
-    await seed_launch(world, 2, timestamp=now - timedelta(days=1))
-    await take("inspection", INSPECTION)  # corrects both drums, with IDs 3 and 4
+    await seed_launch(world, 1, id="other-winch", winch_id=2, squadron_id=SQN_B, timestamp=now)
+    await seed_launch(world, 2, id="yesterday", timestamp=now - timedelta(days=1))
+    await take("inspection", INSPECTION)
     await take("cable-check")
     older, latest = (await record_launch()).json()["id"], (await record_launch()).json()["id"]
 
-    for launch_id in (1, 2, 3, 4, older, 999):
+    for launch_id in ("other-winch", "yesterday", older, "999", "a.b"):
         assert_refused(await undo(launch_id), 409, refused)
-    assert await count(world, Launch) == 6
+    assert await count_launches(world) == 4
 
     assert (await undo(latest)).status_code == 204
     assert_refused(await undo(latest), 409, refused)
 
     await take("finish", {"hours": 400})
     assert_refused(await undo(older), 409, "The day has already been finished.")
-    assert await count(world, Launch) == 5
+    assert await count_launches(world) == 3
 
 
 # --- Remarks and repairs ---
@@ -466,15 +462,16 @@ async def test_remarks_and_repairs_say_they_are_not_saved(kind, body, detail, wo
 @pytest.mark.asyncio
 async def test_export_has_everything_the_spreadsheet_needs(world):
     moved = {"service_no": "OP-B", "name": "OP-B"}  # now in another squadron
-    await seed_log(world, 1, type="di", hours=315.6, timestamp=MORNING - timedelta(hours=1))
-    await seed_log(world, 2, type="cable_check", operator_sn="OP-A2", timestamp=MORNING)
-    await seed_log(world, 3, operator_sn="OP-B", timestamp=MORNING + timedelta(hours=2))
-    await seed_log(world, 4, trainee="OP-A2", timestamp=MORNING + timedelta(hours=1))
-    await seed_log(world, 5, type="finish_day", hours=320.1, timestamp=MORNING + timedelta(hours=8))
-    await seed_launch(world, 1, launch_number=3156, timestamp=MORNING - timedelta(days=1))
-    await seed_launch(world, 2, launch_number=3157)
-    await seed_launch(world, 3, launch_number=None, operator_sn="OP-B")
-    await seed_launch(world, 4, launch_number=7, drum="right")
+    await save_in_day(world, MORNING, 1, SQN_A, brought_forward={"left": 3156, "right": None, "hours": 310.0})
+    await seed_step(world, "inspection", hours=315.6, timestamp=MORNING - timedelta(hours=1))
+    await seed_step(world, "cable_check", service_no="OP-A2", timestamp=MORNING)
+    await seed_step(world, "sign_on", trainee="OP-A2", timestamp=MORNING + timedelta(hours=1))
+    await seed_step(world, "sign_on", service_no="OP-B", timestamp=MORNING + timedelta(hours=2))
+    await seed_step(world, "finish_day", hours=320.1, timestamp=MORNING + timedelta(hours=8))
+    await seed_launch(world, 3156, timestamp=MORNING - timedelta(days=1))
+    await seed_launch(world, 3157)
+    await seed_launch(world, None, operator_sn="OP-B", timestamp=MORNING + timedelta(minutes=1))
+    await seed_launch(world, 7, drum="right", timestamp=MORNING + timedelta(minutes=2))
 
     response = await call("GET", f"/winches/1/export?day={DAY}")
 
@@ -503,7 +500,7 @@ async def test_export_has_everything_the_spreadsheet_needs(world):
 
 @pytest.mark.asyncio
 async def test_export_of_a_day_with_no_records_is_empty(world):
-    await seed_log(world, 1, type="di", hours=315.6, timestamp=MORNING - timedelta(days=1))
+    await seed_step(world, "inspection", hours=315.6, timestamp=MORNING - timedelta(days=1))
     await seed_launch(world, 1, timestamp=MORNING + timedelta(days=1))
 
     response = await call("GET", f"/winches/1/export?day={DAY}")
@@ -526,9 +523,10 @@ async def test_export_of_a_day_with_no_records_is_empty(world):
 async def test_a_correction_the_next_morning_is_not_exported_as_a_launch(world):
     yesterday = datetime.now(timezone.utc) - timedelta(days=1)
     noon = yesterday.replace(hour=12)
-    await seed_log(world, 1, type="di", hours=1, timestamp=noon)
-    await seed_launch(world, 1, launch_number=100, timestamp=noon)
-    await seed_log(world, 2, type="finish_day", hours=2, timestamp=noon)
+    await seed_step(world, "inspection", hours=1, timestamp=noon)
+    await seed_launch(world, 100, timestamp=noon)
+    await seed_step(world, "finish_day", hours=2, timestamp=noon)
+    await save_counters(world, 1, left=100, right=None, hours=2)
     path = f"/winches/1/export?day={yesterday.date()}"
     before = (await call("GET", path)).json()
 
@@ -536,6 +534,25 @@ async def test_a_correction_the_next_morning_is_not_exported_as_a_launch(world):
 
     assert [launch["number"] for launch in before["launches"]["left"]] == [100]
     assert (await call("GET", path)).json() == before
+
+
+# --- Records that are not what they should be ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", [
+    {"inspection": {"hours": 1.0}}, {"launches": {"a": {"number": 1}}}, {"brought_forward": {"left": "many"}},
+], ids=["incomplete-step", "incomplete-launch", "wrong-type"])
+async def test_a_damaged_day_is_an_error_and_is_left_as_it_was(damage, world):
+    await open_today(world)
+    ref = world.document(f"winches/1/days/{datetime.now(timezone.utc).date()}")
+    await ref.update(damage)
+    before = (await ref.get()).to_dict()
+
+    assert (await call("GET", "/winches/1/today")).status_code == 500
+    assert (await record_launch()).status_code == 500
+    assert (await take("finish", {"hours": 400})).status_code == 500
+    assert (await ref.get()).to_dict() == before
 
 
 # --- Development reset ---
@@ -553,20 +570,22 @@ async def test_reset_is_refused(admins, environment, status, detail, world, monk
     await seed_launch(world, 1, squadron_id="testvgs", winch_id=101)
 
     assert_refused(await call("POST", "/dev/reset-testvgs"), status, detail)
-    assert await count(world, Launch) == 1
+    assert await count_launches(world) == 1
 
 
 @pytest.mark.asyncio
 async def test_admin_can_reset_locally(world, monkeypatch):
     monkeypatch.setenv("ADMIN_OPERATOR_SERVICE_NOS", "SOMEONE, OP-A")
     monkeypatch.setenv("ENVIRONMENT", "local")
+    assert_refused(await call("POST", "/dev/reset-testvgs"), 404, WINCH_NOT_FOUND)
+    await save_world(world, {101: "testvgs", 102: "testvgs"}, {})
 
     response = await call("POST", "/dev/reset-testvgs")
 
     assert (response.status_code, response.json()) == (200, {
         "squadron_id": "testvgs",
         "winches_reset": 2,
-        "finish_day": (datetime.now() - timedelta(days=1)).date().isoformat(),
+        "finish_day": (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat(),
         "launches_created": 4,
     })
 
@@ -634,7 +653,26 @@ async def test_first_sign_in_creates_the_operator(world, clerk):
     assert (response.status_code, response.json()["operator"]) == (200, {
         "service_no": "NEW-1", "name": "Jane Smith", "squadron_id": SQN_A,
     })
-    assert await world.scalar(text("SELECT auth_subject FROM operators WHERE service_no = 'NEW-1'")) == "new_user"
+    assert (await world.document("users/NEW-1").get()).to_dict() == {
+        "auth_subject": "new_user", "name": "Jane Smith", "squadron_id": SQN_A,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_users_first_two_requests_can_arrive_together(world, clerk):
+    responses = await asyncio.gather(get_home(), get_home(path=ELSEWHERE))
+
+    assert [response.status_code for response in responses] == [200, 200]
+    assert await count_users(world) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/home", ELSEWHERE])
+async def test_a_login_with_two_users_is_refused(path, world, clerk):
+    await world.document("users/OP-A2").update({"auth_subject": "user_OP-A"})
+
+    assert_refused(await get_home("user_OP-A", path), 403,
+                   "More than one user is linked to this login. Ask an administrator to fix it.")
 
 
 @pytest.mark.asyncio
@@ -663,6 +701,12 @@ async def test_later_sign_in_updates_name_and_squadron(world, clerk):
         httpx.Response(200, json={"first_name": "Jane"}), 403,
         "Clerk profile is missing first name, last name, operator, or squadron data", id="incomplete-profile",
     ),
+    pytest.param(
+        httpx.Response(200, json={
+            **CLERK_PROFILE, "public_metadata": {"operator_sn": "OP-A/days/x", "squadron_id": SQN_A},
+        }), 403,
+        "Clerk profile is missing first name, last name, operator, or squadron data", id="impossible-number",
+    ),
 ])
 async def test_sign_in_fails_when_clerk_does(reply, status, detail, world, clerk):
     clerk(reply)
@@ -671,7 +715,7 @@ async def test_sign_in_fails_when_clerk_does(reply, status, detail, world, clerk
 
     assert_refused(response, status, detail)
     assert "Retry-After" not in response.headers
-    assert await count(world, User) == 3
+    assert await count_users(world) == 3
 
 
 @pytest.mark.asyncio
@@ -685,6 +729,8 @@ async def test_sign_in_fails_without_a_clerk_key(world, clerk, monkeypatch):
 @pytest.mark.parametrize(("subject", "metadata", "detail"), [
     pytest.param("new_user", {"operator_sn": "NEW-1", "squadron_id": SQN_MISSING},
                  "Operator's squadron is not configured", id="squadron-missing"),
+    pytest.param("user_OP-A", {"operator_sn": "OP-A", "squadron_id": SQN_A.lower()},
+                 "Operator's squadron is not configured", id="squadron-in-the-wrong-capitals"),
     pytest.param("new_user", {"operator_sn": "OP-A", "squadron_id": SQN_A},
                  "Operator service number is already linked to another identity", id="number-taken"),
     pytest.param("user_OP-A", {"operator_sn": "OP-A2", "squadron_id": SQN_A},
@@ -696,7 +742,7 @@ async def test_sign_in_refuses_a_conflicting_profile(subject, metadata, detail, 
     clerk(httpx.Response(200, json={**CLERK_PROFILE, "public_metadata": metadata}))
 
     assert_refused(await get_home(subject), 403, detail)
-    assert await count(world, User) == 3
+    assert await count_users(world) == 3
 
 
 # --- Outages ---
@@ -707,27 +753,38 @@ def assert_outage(response: httpx.Response) -> None:
     assert response.headers["Retry-After"] == "5"
 
 
+@pytest.fixture
+def lose_the_database(monkeypatch):
+    def lose() -> None:
+        monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:1")
+        unreachable = TransactionRunner(Repos, time_limit=0.5)
+        app.dependency_overrides[get_transaction_runner] = lambda: unreachable
+
+    return lose
+
+
 @pytest.mark.asyncio
-async def test_lost_database_gives_a_retryable_error(world):
-    # A missing table raises the same OperationalError as a lost connection.
+async def test_lost_database_gives_a_retryable_error(world, lose_the_database):
     await open_today(world)
-    await world.execute(text("DROP TABLE launches"))
-    await world.commit()
+    lose_the_database()
 
     assert_outage(await call("GET", "/winches/1/today"))
     assert_outage(await record_launch())
 
 
 @pytest.mark.asyncio
-async def test_health_reports_the_database(world):
+async def test_signing_in_without_a_database_gives_a_retryable_error(clerk, lose_the_database):
+    lose_the_database()
+
+    assert_outage(await get_home())
+
+
+@pytest.mark.asyncio
+async def test_health_reports_the_database(world, lose_the_database):
     healthy = await call("GET", "/health")
     assert (healthy.status_code, healthy.json()) == (200, {"status": "ok"})
 
-    class LostSession:
-        async def execute(self, *args, **kwargs):
-            raise OperationalError("SELECT 1", {}, Exception("gone"))
-
-    app.dependency_overrides[get_db] = lambda: LostSession()
+    lose_the_database()
     assert_outage(await call("GET", "/health"))
 
 

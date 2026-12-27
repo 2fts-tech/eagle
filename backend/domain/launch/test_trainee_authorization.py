@@ -8,14 +8,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
 
 from auth import Principal, get_current_principal
-from domain.day_log.model import Day_Log
-from domain.launch.model import Launch
-from domain.squadron.model import Squadron
-from domain.user.model import User
-from domain.winch.model import Winch
+from conftest import count_launches, save_in_day, save_world
 from main import app
 
 SQN = "146 VGS"
@@ -28,7 +23,7 @@ OTHER_TRAINEE = "TRN-2"
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(timezone.utc)
 
 
 @pytest.fixture
@@ -41,45 +36,23 @@ def signed_in_as_instructor():
 
 
 @pytest_asyncio.fixture
-async def seeded(db_session):
-    db_session.add(Squadron(id=SQN))
-    db_session.add_all([
-        Winch(id=WINCH, registration="Winch 1460", squadron_id=SQN),
-        Winch(id=OTHER_WINCH, registration="Winch 1461", squadron_id=SQN),
-    ])
-    db_session.add_all([
-        User(service_no=sn, auth_subject=f"user_{sn}", name=sn, squadron_id=SQN)
-        for sn in (INSTRUCTOR, OTHER_INSTRUCTOR, TRAINEE, OTHER_TRAINEE)
-    ])
+async def seeded(db):
+    people = (INSTRUCTOR, OTHER_INSTRUCTOR, TRAINEE, OTHER_TRAINEE)
+    await save_world(db, {WINCH: SQN, OTHER_WINCH: SQN}, dict.fromkeys(people, SQN))
     now = _now()
-    db_session.add_all([
-        Day_Log(squadron_id=SQN, winch_id=WINCH, type="di", timestamp=now, operator_sn=INSTRUCTOR),
-        Day_Log(squadron_id=SQN, winch_id=WINCH, type="cable_check", timestamp=now, operator_sn=INSTRUCTOR),
-        Day_Log(squadron_id=SQN, winch_id=OTHER_WINCH, type="cable_check", timestamp=now, operator_sn=INSTRUCTOR),
-    ])
-    await db_session.commit()
-    return db_session
+    for winch_id, step in ((WINCH, "inspection"), (WINCH, "cable_check"), (OTHER_WINCH, "cable_check")):
+        await save_in_day(db, now, winch_id, SQN, **{step: {"service_no": INSTRUCTOR}})
+    return db
 
 
-async def _sign_on(db_session, *, operator_sn=INSTRUCTOR, trainee=TRAINEE, winch_id=WINCH, timestamp=None):
-    db_session.add(Day_Log(
-        squadron_id=SQN,
-        winch_id=winch_id,
-        type="sign_on",
-        timestamp=timestamp or _now(),
-        operator_sn=operator_sn,
-        trainee=trainee,
-    ))
-    await db_session.commit()
+async def _sign_on(db, *, operator_sn=INSTRUCTOR, trainee=TRAINEE, winch_id=WINCH, timestamp=None):
+    await save_in_day(db, timestamp or _now(), winch_id, SQN,
+                      sign_on={"service_no": operator_sn, "trainee": trainee})
 
 
 async def _launch(driver_sn: str, winch_id: int = WINCH):
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as ac:
         return await ac.post(f"/winches/{winch_id}/launches", json={"drum": "left", "is_burn": False, "driver_sn": driver_sn})
-
-
-async def _launch_count(db_session) -> int:
-    return await db_session.scalar(select(func.count()).select_from(Launch))
 
 
 @pytest.mark.asyncio
@@ -98,14 +71,14 @@ async def test_launch_under_todays_trainee_is_recorded(seeded, signed_in_as_inst
 
     assert response.status_code == 201
     assert response.json()["driver_sn"] == TRAINEE
-    assert await _launch_count(seeded) == 1
+    assert await count_launches(seeded) == 1
 
 
-async def _replace_trainee(db_session, new_trainee):
+async def _replace_trainee(db, new_trainee):
     """Sign on with TRAINEE, then sign on again with `new_trainee` a moment later."""
     later = _now()
-    await _sign_on(db_session, trainee=TRAINEE, timestamp=later - timedelta(microseconds=1))
-    await _sign_on(db_session, trainee=new_trainee, timestamp=later)
+    await _sign_on(db, trainee=TRAINEE, timestamp=later - timedelta(microseconds=1))
+    await _sign_on(db, trainee=new_trainee, timestamp=later)
 
 
 @pytest.mark.asyncio
@@ -115,7 +88,7 @@ async def test_launch_under_replaced_trainee_is_forbidden(seeded, signed_in_as_i
     response = await _launch(TRAINEE)
 
     assert response.status_code == 403
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -134,7 +107,7 @@ async def test_launch_under_trainee_after_trainee_removed_is_forbidden(seeded, s
     response = await _launch(TRAINEE)
 
     assert response.status_code == 403
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -151,11 +124,11 @@ async def test_trainee_replacement_takes_effect_within_the_same_timestamp(seeded
 HANDED_OVER = "Another operator has signed on to this winch"
 
 
-async def _hand_over_to_other_instructor(db_session):
+async def _hand_over_to_other_instructor(db):
     """I sign on with TRAINEE, then OTHER_INSTRUCTOR signs on to the same winch a moment later."""
     later = _now()
-    await _sign_on(db_session, trainee=TRAINEE, timestamp=later - timedelta(microseconds=1))
-    await _sign_on(db_session, operator_sn=OTHER_INSTRUCTOR, trainee=OTHER_TRAINEE, timestamp=later)
+    await _sign_on(db, trainee=TRAINEE, timestamp=later - timedelta(microseconds=1))
+    await _sign_on(db, operator_sn=OTHER_INSTRUCTOR, trainee=OTHER_TRAINEE, timestamp=later)
 
 
 @pytest.mark.asyncio
@@ -175,7 +148,7 @@ async def test_old_trainee_is_forbidden_after_another_operator_signs_on(seeded, 
 
     assert response.status_code == 403
     assert response.json()["detail"] == HANDED_OVER
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -186,7 +159,7 @@ async def test_old_instructor_is_forbidden_after_another_operator_signs_on(seede
 
     assert response.status_code == 403
     assert response.json()["detail"] == HANDED_OVER
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -215,7 +188,7 @@ async def test_launch_under_unrelated_operator_is_forbidden(seeded, signed_in_as
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Operator does not match the authenticated user"
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -225,7 +198,7 @@ async def test_launch_under_trainee_from_yesterday_is_forbidden(seeded, signed_i
     response = await _launch(TRAINEE)
 
     assert response.status_code == 403
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -235,7 +208,7 @@ async def test_launch_under_trainee_from_another_winch_is_forbidden(seeded, sign
     response = await _launch(TRAINEE, winch_id=WINCH)
 
     assert response.status_code == 403
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio
@@ -245,7 +218,7 @@ async def test_launch_under_another_operators_trainee_is_forbidden(seeded, signe
     response = await _launch(TRAINEE)
 
     assert response.status_code == 403
-    assert await _launch_count(seeded) == 0
+    assert await count_launches(seeded) == 0
 
 
 @pytest.mark.asyncio

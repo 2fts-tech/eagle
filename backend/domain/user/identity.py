@@ -7,6 +7,7 @@ from urllib.parse import quote
 import httpx
 
 from core.errors import Forbidden, ServiceUnavailable
+from database.documents import is_usable_id
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,6 @@ async def fetch_clerk_profile(subject: str) -> ClerkProfile:
         if isinstance(part, str) and part.strip()
     ]
     name = " ".join(name_parts)
-    if not service_no or not squadron_id or not name:
+    if not is_usable_id(service_no) or not squadron_id or not name:
         raise Forbidden("Clerk profile is missing first name, last name, operator, or squadron data")
     return ClerkProfile(service_no=service_no, name=name, squadron_id=squadron_id)

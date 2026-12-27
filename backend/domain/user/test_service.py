@@ -30,7 +30,7 @@ def sign_in(repos, tx):
 def link(repos, linked: User | None, *others: User) -> None:
     """Link user_1 to a user, and save others that belong to someone else."""
     saved = {o.service_no: o for o in (linked, *others) if o}
-    repos.users.get_by_auth_subject.side_effect = {"user_1": linked}.get
+    repos.users.list_by_auth_subject.side_effect = {"user_1": [linked] if linked else []}.get
     # A new object each time, as the real repository returns.
     repos.users.get.side_effect = lambda sn: replace(saved[sn]) if sn in saved else None
 
@@ -114,6 +114,19 @@ async def test_a_known_user_is_resolved_without_asking_clerk(repos, tx):
 
     assert await UserService(tx, clerk).resolve("user_1") == JANE
     clerk.assert_not_awaited()
+    assert_nothing_written(repos)
+    assert tx.used == {"read"}, "a request that changes nothing must not hold up anyone saving"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sign_in", [UserService.resolve, UserService.refresh])
+async def test_a_login_with_two_users_is_refused(sign_in, repos, tx):
+    repos.squadrons.exists.return_value = True
+    repos.users.list_by_auth_subject.return_value = [JANE, replace(JANE, service_no="OP-2")]
+
+    with pytest.raises(Forbidden, match="^More than one user is linked to this login. "
+                                        "Ask an administrator to fix it.$"):
+        await sign_in(UserService(tx, AsyncMock(return_value=PROFILE)), "user_1")
     assert_nothing_written(repos)
 
 

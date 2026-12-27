@@ -6,21 +6,13 @@ Drum = Literal["left", "right"]
 
 
 @dataclass(frozen=True, kw_only=True)
-class NewLaunch:
-    launch_number: int | None
-    squadron_id: str
-    winch_id: int
+class Launch:
+    id: str
+    number: int | None  # None for a burn
     drum: Drum
-    timestamp: datetime | None
+    launched_at: datetime  # always later than the launch saved before it, so it gives their order
     operator_sn: str
-
-
-@dataclass(frozen=True, kw_only=True)
-class Launch(NewLaunch):
-    """A saved launch."""
-
-    launch_id: int
 
     @property
     def is_burn(self) -> bool:
-        return self.launch_number is None
+        return self.number is None

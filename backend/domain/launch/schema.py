@@ -1,6 +1,6 @@
+from datetime import datetime
 from typing import Annotated
 from pydantic import BaseModel, StringConstraints
-from core.schemas import UtcDatetime
 from domain.launch.entities import Drum, Launch
 
 class LaunchCreate(BaseModel):
@@ -23,12 +23,12 @@ class RepairView(BaseModel):
     supervisor_sn: str
 
 class LaunchView(BaseModel):
-    """One launch as the app shows it. The ID is a string because Firestore's will be."""
+    """One launch as the app shows it."""
 
     id: str
     number: int | None
     is_burn: bool
-    launched_at: UtcDatetime
+    launched_at: datetime
     driver_sn: str
     # Always empty until #156 saves them.
     remarks: list[str] = []
@@ -37,9 +37,9 @@ class LaunchView(BaseModel):
     @classmethod
     def of(cls, launch: Launch) -> "LaunchView":
         return cls(
-            id=str(launch.launch_id),
-            number=launch.launch_number,
+            id=launch.id,
+            number=launch.number,
             is_burn=launch.is_burn,
-            launched_at=launch.timestamp,
+            launched_at=launch.launched_at,
             driver_sn=launch.operator_sn,
         )

@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 from core.errors import Forbidden
-from database.transaction import TransactionRunner
+from database.firestore import TransactionRunner
 from domain.repositories import Repos
 from domain.user.entities import NewUser, User
 from domain.user.identity import ClerkProfile
@@ -19,7 +19,7 @@ class UserService:
 
     async def resolve(self, subject: str) -> User:
         """The user for a Clerk login, as last saved here. Clerk is asked only about a new one."""
-        user = await self._tx.run(lambda repos: repos.users.get_by_auth_subject(subject))
+        user = await self._tx.read(lambda repos: self._find(repos, subject))
         return user or await self.refresh(subject)
 
     async def refresh(self, subject: str) -> User:
@@ -27,11 +27,17 @@ class UserService:
         profile = await self._fetch_clerk_profile(subject)
         return await self._tx.run(lambda repos: self._link(repos, subject, profile))
 
+    async def _find(self, repos: Repos, subject: str) -> User | None:
+        users = await repos.users.list_by_auth_subject(subject)
+        if len(users) > 1:
+            raise Forbidden("More than one user is linked to this login. Ask an administrator to fix it.")
+        return users[0] if users else None
+
     async def _link(self, repos: Repos, subject: str, profile: ClerkProfile) -> User:
         if not await repos.squadrons.exists(profile.squadron_id):
             raise Forbidden("Operator's squadron is not configured")
 
-        linked = await repos.users.get_by_auth_subject(subject)
+        linked = await self._find(repos, subject)
         holder = await repos.users.get(profile.service_no)
         if holder is not None and (linked is None or holder.service_no != linked.service_no):
             raise Forbidden("Operator service number is already linked to another identity")
@@ -47,7 +53,7 @@ class UserService:
             raise Forbidden("Provider operator number does not match the linked identity")
 
         updated = replace(linked, name=profile.name, squadron_id=profile.squadron_id)
-        # Usually nothing has changed, and writing anyway would make sign-ins queue for this row.
+        # Usually nothing has changed, and writing anyway would make requests from this user clash.
         if updated != linked:
             await repos.users.update_identity(
                 linked.service_no, name=profile.name, squadron_id=profile.squadron_id,
