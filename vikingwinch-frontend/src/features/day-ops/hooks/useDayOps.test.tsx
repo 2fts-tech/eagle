@@ -226,7 +226,7 @@ describe('useDayOps', () => {
     ] as const)('%s', async (_name, before, launched, kept) => {
         const old = makeToday(before);
         vi.mocked(getToday).mockResolvedValue(old);
-        const next = makeToday({signed_on: {operator: JONES, trainee: BLOGGS}});
+        const next = makeToday({signed_on: {operator: JONES, trainee_sn: BLOGGS.service_no}});
         const reply = deferred<Today>();
         vi.mocked(postSignOn).mockReturnValue(reply.promise);
         const day = await renderDay();

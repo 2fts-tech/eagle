@@ -32,7 +32,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
     const {reload, isSaving, signInspection, recordCableCheck} = useDayOps();
     const [wingOpen, setWingOpen] = useState(false);
-    const trainee = today.signed_on?.trainee ?? null;
+    const traineeSn = today.signed_on?.trainee_sn ?? null;
 
     switch (today.stage) {
         case 'inspection':
@@ -56,7 +56,7 @@ const StageScreen = ({today}: { today: Today }) => {
                         <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
                         <FinishDayPanel diHours={today.inspection_hours}/>
                     </LaunchPanel>
-                    {trainee && (
+                    {traineeSn && (
                         <Box sx={wingDockSx}>
                             <TraineeWing
                                 open={wingOpen}
@@ -65,8 +65,8 @@ const StageScreen = ({today}: { today: Today }) => {
                                 squadron={squadronId}
                                 operatorSn={operatorSn}
                                 operatorName={today.signed_on?.operator.name ?? operatorSn}
-                                traineeSn={trainee.service_no}
-                                traineeName={trainee.name}
+                                traineeSn={traineeSn}
+                                traineeName={traineeSn}
                                 ActiveDriverSn={activeLauncherSn}
                                 setActiveDriver={setActiveLauncher}
                             />
@@ -105,7 +105,7 @@ const LoadedDay = () => {
         return (
             <TraineeOpsProvider
                 signedOnSn={today.signed_on?.operator.service_no ?? null}
-                traineeSn={today.signed_on?.trainee?.service_no ?? null}
+                traineeSn={today.signed_on?.trainee_sn ?? null}
             >
                 <LaunchDay today={today}/>
             </TraineeOpsProvider>

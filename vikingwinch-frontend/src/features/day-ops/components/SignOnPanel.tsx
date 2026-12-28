@@ -1,13 +1,10 @@
 import React from 'react';
-import {Box, Button, Typography} from '@mui/material';
+import {Box, Typography} from '@mui/material';
+import {TraineeForm} from '../../../core/components/TraineeForm';
 import type {SignedOn} from '../../../core/types';
 import {useSessionIdentity} from '../../../app/hooks/useSessionIdentity.ts';
 import {useDayOps} from '../hooks/useDayOps.ts';
-import {
-    actionLabelWrapSx,
-    glassPanelSx,
-    mainButtonSx
-} from '../../../themes/styles.ts';
+import {actionLabelWrapSx, glassPanelSx} from '../../../themes/styles.ts';
 import type {SxProps, Theme} from '@mui/material/styles';
 
 interface SignOnPanelProps {
@@ -16,11 +13,11 @@ interface SignOnPanelProps {
 }
 
 export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn}) => {
-    const {winchId} = useSessionIdentity();
+    const {winchId, operatorSn} = useSessionIdentity();
     const {recordSignOn, isSaving} = useDayOps();
 
     const currentOperatorText = signedOn
-        ? [signedOn.operator, signedOn.trainee].flatMap(person => person ? [person.name] : []).join(' & ')
+        ? [signedOn.operator.name, signedOn.trainee_sn].filter(Boolean).join(' & ')
         : 'None';
 
     return (
@@ -37,18 +34,18 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn}) => {
                 This winch has already been inspected today.
             </Typography>
 
-            <Button
-                variant="contained"
-                fullWidth
-                disabled={isSaving}
-                onClick={() => recordSignOn(null)}
-                sx={mainButtonSx}
-            >
-                <Box component="span" sx={actionLabelWrapSx}>
-                    Walkaround complete.
-                    Sign on to winch
-                </Box>
-            </Button>
+            <TraineeForm
+                optional
+                operatorSn={operatorSn}
+                submitLabel={
+                    <Box component="span" sx={actionLabelWrapSx}>
+                        Walkaround complete.
+                        Sign on to winch
+                    </Box>
+                }
+                isSaving={isSaving}
+                onSubmit={recordSignOn}
+            />
         </Box>
     );
 };

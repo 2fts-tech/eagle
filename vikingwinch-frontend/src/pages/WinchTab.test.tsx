@@ -5,6 +5,7 @@ import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '
 import {postLaunchToDb, removeLaunchFromDb} from '../features/launch-ops/api/launchClient.ts';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
+import {getInitials} from '../core/http/peopleClient.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
 import type {Stage, Today} from '../core/types';
 import {deferred} from '../test/deferred';
@@ -16,6 +17,7 @@ vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
     removeLaunchFromDb: vi.fn(),
 }));
 vi.mock('../features/remarks-repairs/api/remarksClient.ts');
+vi.mock('../core/http/peopleClient.ts');
 vi.mock('../app/utils/exportLog.ts', () => ({exportLog: vi.fn()}));
 
 const SCREENS: Record<Stage, string> = {
@@ -152,7 +154,7 @@ describe('WinchTab', () => {
     });
 
     it('names whoever is signed on, and moves to the launch screen after signing on', async () => {
-        await openTab(makeToday({stage: 'sign_on', signed_on: {operator: BLOGGS, trainee: null}}));
+        await openTab(makeToday({stage: 'sign_on', signed_on: {operator: BLOGGS, trainee_sn: null}}));
         expect(screen.getByText('Current operator: Charlie Bloggs')).toBeInTheDocument();
         vi.mocked(postSignOn).mockResolvedValue(makeToday());
 
@@ -160,6 +162,21 @@ describe('WinchTab', () => {
 
         expect(postSignOn).toHaveBeenCalledExactlyOnceWith(1, null);
         expectScreen('launch');
+    });
+
+    it('says why signing on with a trainee was refused, on the screen the day has really reached', async () => {
+        await openTab(makeToday({stage: 'sign_on', signed_on: null}));
+        vi.mocked(getInitials).mockResolvedValue('C.B.');
+        fireEvent.change(screen.getByLabelText("Trainee's service number"), {target: {value: 'OP2'}});
+        await press(/Walkaround complete/);
+        vi.mocked(postSignOn).mockRejectedValue(new ApiError(409, 'The day has already been finished.'));
+        vi.mocked(getToday).mockResolvedValue(makeToday({stage: 'finished'}));
+
+        await press('Yes');
+
+        expect(postSignOn).toHaveBeenCalledExactlyOnceWith(1, 'OP2');
+        expect(screen.getByRole('alert')).toHaveTextContent('The day has already been finished.');
+        expectScreen('finished');
     });
 
     it('asks for the cable check until it is signed', async () => {
@@ -186,7 +203,7 @@ describe('WinchTab', () => {
         await openTab(makeToday());
         vi.mocked(postLaunchToDb).mockRejectedValue(new ApiError(403, 'Another operator has signed on to this winch'));
         vi.mocked(getToday).mockResolvedValue(makeToday({
-            stage: 'sign_on', signed_on: {operator: BLOGGS, trainee: null},
+            stage: 'sign_on', signed_on: {operator: BLOGGS, trainee_sn: null},
         }));
 
         await press(/Left Drum/);
@@ -315,10 +332,10 @@ describe('WinchTab', () => {
     });
 
     it('keeps the trainee driving when the day reloads', async () => {
-        const day = makeToday({cable_check_signed: false, signed_on: {operator: JONES, trainee: BLOGGS}});
+        const day = makeToday({cable_check_signed: false, signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await openTab(day);
-        await press('Charlie Bloggs');
-        vi.mocked(postCableCheck).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee: {...BLOGGS}}});
+        await press('OP2');
+        vi.mocked(postCableCheck).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await press('Sign Cable Check');
 
         vi.mocked(postLaunchToDb).mockReturnValue(new Promise(() => {}));
@@ -328,12 +345,12 @@ describe('WinchTab', () => {
     });
 
     it('puts the operator in charge when they sign on again after someone else, with the same trainee', async () => {
-        const mine = makeToday({signed_on: {operator: JONES, trainee: BLOGGS}});
+        const mine = makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await openTab(mine);
-        await press('Charlie Bloggs');
+        await press('OP2');
         vi.mocked(postLaunchToDb).mockRejectedValueOnce(new ApiError(403, 'Another operator has signed on to this winch'));
         vi.mocked(getToday).mockResolvedValue(makeToday({
-            stage: 'sign_on', signed_on: {operator: {service_no: 'OP3', name: 'Sam Patel'}, trainee: BLOGGS},
+            stage: 'sign_on', signed_on: {operator: {service_no: 'OP3', name: 'Sam Patel'}, trainee_sn: 'OP2'},
         }));
         await press(/Left Drum/);
         vi.mocked(postSignOn).mockResolvedValue({...mine});
@@ -348,11 +365,11 @@ describe('WinchTab', () => {
     it('shows the trainee info only when there is a trainee', async () => {
         await openTab(makeToday({cable_check_signed: false}));
         expect(screen.queryByText('Trainee info')).not.toBeInTheDocument();
-        vi.mocked(postCableCheck).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee: BLOGGS}}));
+        vi.mocked(postCableCheck).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}}));
 
         await press('Sign Cable Check');
 
         expect(screen.getByText('Trainee info')).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'Charlie Bloggs', hidden: true})).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'OP2', hidden: true})).toBeInTheDocument();
     });
 });

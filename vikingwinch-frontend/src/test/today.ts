@@ -23,7 +23,7 @@ export const makeToday = (overrides: Partial<Today> = {}): Today => ({
     inspection_hours: 50,
     finish_hours: null,
     cable_check_signed: true,
-    signed_on: {operator: JONES, trainee: null},
+    signed_on: {operator: JONES, trainee_sn: null},
     launches: {left: [], right: []},
     ...overrides,
 });
