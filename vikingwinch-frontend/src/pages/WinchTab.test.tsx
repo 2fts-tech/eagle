@@ -33,6 +33,10 @@ const openTab = async (today?: Today) => {
 const press = async (name: string | RegExp) => {
     await act(async () => { fireEvent.click(screen.getByRole('button', {name, hidden: true})); });
 };
+/** Only what the user can reach, which is the pop-up alone while one is open. */
+const pressReachable = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', {name})); });
+};
 const expectScreen = (stage: Stage) => {
     for (const [name, text] of Object.entries(SCREENS)) {
         if (name === stage) expect(screen.getByText(text)).toBeInTheDocument();
@@ -260,6 +264,7 @@ describe('WinchTab', () => {
 
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
         await openTab(makeToday({inspection_hours: 50}));
+        await pressReachable('Finish Day');
         const hours = screen.getByPlaceholderText('e.g. 126.2');
         fireEvent.change(hours, {target: {value: '50'}});
         expect(screen.getByText('Must be greater than DI hours 50')).toBeInTheDocument();
@@ -270,14 +275,33 @@ describe('WinchTab', () => {
             launches: {left: [makeLaunch('16'), makeLaunch('burn', {number: null, is_burn: true})], right: []},
         }));
 
-        await act(async () => { fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day', hidden: true})[1]); });
+        await pressReachable('Finish Day');
 
         expect(postFinish).toHaveBeenCalledExactlyOnceWith(1, 56.5);
         expectScreen('finished');
+        // The pop-up went with its panel, and must not leave the page unable to scroll.
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(document.body).not.toHaveStyle({overflow: 'hidden'});
         expect(screen.getByText('Total Engine Hours').nextSibling).toHaveTextContent('56.5');
         // 15 and 8 were brought forward. The burn does not count.
         expect(screen.getByText('Total Launches').nextSibling).toHaveTextContent('24');
         expect(screen.getByText('Left / Right').nextSibling).toHaveTextContent('16 / 8');
+    });
+
+    it('keeps the pop-up open and says why when the finish is refused', async () => {
+        await openTab(makeToday({inspection_hours: 50}));
+        await pressReachable('Finish Day');
+        fireEvent.change(screen.getByPlaceholderText('e.g. 126.2'), {target: {value: '56.5'}});
+        vi.mocked(postFinish).mockRejectedValue(new ApiError(403, 'Another operator has signed on to this winch'));
+        // A refusal loads the day again, which can take a while on a weak signal.
+        vi.mocked(getToday).mockReturnValue(new Promise(() => {}));
+
+        await pressReachable('Finish Day');
+
+        // The message has to be in the pop-up: the page behind it is dimmed, and screen readers skip it.
+        expect(screen.getByRole('alert')).toHaveTextContent('Another operator has signed on to this winch');
+        expect(screen.getByRole('dialog')).toBeVisible();
+        expect(screen.getByPlaceholderText('e.g. 126.2')).toHaveValue(56.5);
     });
 
     it('exports the day on the screen, even when the phone has reached the next one', async () => {

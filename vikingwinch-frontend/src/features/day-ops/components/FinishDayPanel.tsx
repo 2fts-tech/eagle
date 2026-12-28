@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
-import {Box, Button, Stack, TextField, Typography} from '@mui/material';
+import {Alert, Box, Button, Stack, TextField, Typography} from '@mui/material';
+import {PopUp} from '../../../core/components/PopUp';
 import {darkTextFieldStyles, getTabButtonStyles} from '../../../themes/styles.ts';
 import {useDayOps} from '../hooks/useDayOps.ts';
 
@@ -8,12 +9,20 @@ type FinishDayPanelProps = {
 };
 
 export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
-    const {finishDay, isSaving} = useDayOps();
+    const {finishDay, isSaving, actionError} = useDayOps();
     const [isOpen, setIsOpen] = useState(false);
     const [hoursStop, setHoursStop] = useState<string>('');
+    // The error may also be from a launch, which has nothing to do with this form.
+    const [hasSubmitted, setHasSubmitted] = useState(false);
 
-    const handleToggle = () => {
-        setIsOpen((prev) => !prev);
+    const handleSubmit = () => {
+        setHasSubmitted(true);
+        void finishDay(parsedHours);
+    };
+
+    const handleClose = () => {
+        setIsOpen(false);
+        setHasSubmitted(false);
     };
 
     const parsedDiHours = diHours === null ? NaN : Number(diHours);
@@ -25,30 +34,19 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
         : null;
 
     return (
-        <Box sx={{ width: '100%', p: 0 }}>
+        <>
             <Button
                 fullWidth
-                onClick={handleToggle}
-                sx={getTabButtonStyles(isOpen)}
+                aria-haspopup="dialog"
+                onClick={() => setIsOpen(true)}
+                sx={getTabButtonStyles(false)}
             >
                 Finish Day
             </Button>
 
-            <Box
-                sx={{
-                    mt: 2,
-                    p: 3,
-                    backgroundColor: 'transparent',
-                    border: 1,
-                    borderColor: 'surface.border',
-                    borderRadius: 3,
-                    display: isOpen ? 'block' : 'none',
-                }}
-            >
+            <PopUp open={isOpen} onClose={handleClose} title="Finish Day">
                 <Stack spacing={2}>
-                    <Typography variant="h3">
-                        Finish Day
-                    </Typography>
+                    {hasSubmitted && actionError && <Alert severity="error">{actionError}</Alert>}
 
                     <Box>
                         <Typography variant="subtitle2" sx={{color: 'text.secondary', mb: 1, textAlign: 'center'}}>
@@ -72,7 +70,7 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
 
                     <Button
                         fullWidth
-                        onClick={() => finishDay(parsedHours)}
+                        onClick={handleSubmit}
                         disabled={isSaving || !isValidHours}
                         variant="contained"
                         color="primary"
@@ -81,7 +79,7 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
                         {isSaving ? 'Submitting...' : 'Finish Day'}
                     </Button>
                 </Stack>
-            </Box>
-        </Box>
+            </PopUp>
+        </>
     );
 };
