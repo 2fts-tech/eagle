@@ -12,12 +12,14 @@ interface TraineeFormProps {
     optional?: boolean;
     submitLabel: ReactNode;
     isSaving: boolean;
+    /** Called when a number is sent to be checked. */
+    onCheck?: () => void;
     /** Resolves to whether it was saved. */
     onSubmit: (traineeSn: string | null) => Promise<boolean>;
 }
 
 /** Asks for a trainee's service number, and whether the initials it belongs to are right. */
-export const TraineeForm = ({operatorSn, traineeSn, optional = false, submitLabel, isSaving, onSubmit}: TraineeFormProps) => {
+export const TraineeForm = ({operatorSn, traineeSn, optional = false, submitLabel, isSaving, onCheck, onSubmit}: TraineeFormProps) => {
     const [typed, setTyped] = useState('');
     const [initials, setInitials] = useState<string | null>(null);
     const [isChecking, setIsChecking] = useState(false);
@@ -27,6 +29,7 @@ export const TraineeForm = ({operatorSn, traineeSn, optional = false, submitLabe
 
     const check = async (event: FormEvent) => {
         event.preventDefault();
+        onCheck?.();
         if (!serviceNo) {
             await onSubmit(null);
             return;

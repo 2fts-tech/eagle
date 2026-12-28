@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
@@ -334,6 +334,7 @@ describe('WinchTab', () => {
     it('keeps the trainee driving when the day reloads', async () => {
         const day = makeToday({cable_check_signed: false, signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await openTab(day);
+        await pressReachable('Trainee');
         await press('OP2');
         vi.mocked(postCableCheck).mockResolvedValue({...day, cable_check_signed: true, signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await press('Sign Cable Check');
@@ -347,6 +348,7 @@ describe('WinchTab', () => {
     it('puts the operator in charge when they sign on again after someone else, with the same trainee', async () => {
         const mine = makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}});
         await openTab(mine);
+        await pressReachable('Trainee');
         await press('OP2');
         vi.mocked(postLaunchToDb).mockRejectedValueOnce(new ApiError(403, 'Another operator has signed on to this winch'));
         vi.mocked(getToday).mockResolvedValue(makeToday({
@@ -362,14 +364,46 @@ describe('WinchTab', () => {
         expect(postLaunchToDb).toHaveBeenLastCalledWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP1'});
     });
 
-    it('shows the trainee info only when there is a trainee', async () => {
-        await openTab(makeToday({cable_check_signed: false}));
-        expect(screen.queryByText('Trainee info')).not.toBeInTheDocument();
-        vi.mocked(postCableCheck).mockResolvedValue(makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}}));
+    it('does not take the winch back from someone else when the trainee is changed on an old screen', async () => {
+        await openTab(makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}}));
+        await pressReachable('Trainee');
+        vi.mocked(getToday).mockResolvedValue(makeToday({
+            stage: 'sign_on', signed_on: {operator: {service_no: 'OP3', name: 'Sam Patel'}, trainee_sn: null},
+        }));
 
-        await press('Sign Cable Check');
+        await pressReachable('Remove trainee');
 
-        expect(screen.getByText('Trainee info')).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'OP2', hidden: true})).toBeInTheDocument();
+        expect(postSignOn).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent('Another operator has signed on to this winch');
+        expectScreen('sign_on');
+    });
+
+    it('has the trainee button beside the one that finishes the day', async () => {
+        await openTab(makeToday());
+
+        const row = screen.getByRole('button', {name: 'Finish Day'}).parentElement!;
+
+        expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual(['Trainee', 'Finish Day']);
+        expect(row).toHaveStyle({flexDirection: 'row'});
+    });
+
+    it('adds and removes a trainee after signing on, and the operator drives again', async () => {
+        await openTab(makeToday());
+        await pressReachable('Trainee');
+        vi.mocked(getInitials).mockResolvedValue('C.B.');
+        fireEvent.change(screen.getByLabelText("Trainee's service number"), {target: {value: 'OP2'}});
+        vi.mocked(postSignOn).mockResolvedValueOnce(makeToday({signed_on: {operator: JONES, trainee_sn: 'OP2'}}));
+        await press('Add trainee');
+        await press('Yes');
+        await press('OP2');
+
+        vi.mocked(postSignOn).mockResolvedValueOnce(makeToday());
+        await press('Remove trainee');
+
+        expect(vi.mocked(postSignOn).mock.calls).toEqual([[1, 'OP2'], [1, null]]);
+        expect(screen.queryByRole('button', {name: 'OP2'})).not.toBeInTheDocument();
+        vi.mocked(postLaunchToDb).mockReturnValue(new Promise(() => {}));
+        await press(/Left Drum/);
+        expect(postLaunchToDb).toHaveBeenCalledExactlyOnceWith(1, {drum: 'left', is_burn: false, driver_sn: 'OP1'});
     });
 });

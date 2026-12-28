@@ -6,7 +6,7 @@ import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { DayOpsContext } from '../hooks/useDayOps';
 
 export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const { winchId } = useSessionIdentity();
+    const { winchId, operatorSn } = useSessionIdentity();
     const [today, setToday] = useState<Today | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const latestLoad = useRef(0);
@@ -87,6 +87,15 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
     }, [handleFailure]);
 
+    /** Signing on takes the winch over, which someone changing their trainee on an old screen does not mean to do. */
+    const changeTrainee = useCallback((traineeSn: string | null) => takeStep(async () => {
+        const { signed_on } = await getToday(winchId);
+        if (signed_on && signed_on.operator.service_no !== operatorSn) {
+            throw new ApiError(403, 'Another operator has signed on to this winch');
+        }
+        return postSignOn(winchId, traineeSn);
+    }), [takeStep, winchId, operatorSn]);
+
     const value = useMemo(() => ({
         today,
         loadError,
@@ -97,9 +106,10 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         saveLaunch,
         signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
         recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn)),
+        changeTrainee,
         recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
         finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
-    }), [today, loadError, reload, isSaving, actionError, saveLaunch, takeStep, winchId]);
+    }), [today, loadError, reload, isSaving, actionError, saveLaunch, takeStep, changeTrainee, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>

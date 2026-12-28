@@ -1,5 +1,4 @@
-import {useState} from 'react';
-import {Alert, Box, Button, Snackbar, Typography} from '@mui/material';
+import {Alert, Box, Button, Snackbar, Stack, Typography} from '@mui/material';
 import {SessionIdentityProvider} from '../app/providers/SessionIdentityProvider.tsx';
 import {useSessionIdentity} from '../app/hooks/useSessionIdentity.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
@@ -15,9 +14,9 @@ import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
 import {RemarksRepairsPanel} from '../features/remarks-repairs/components/RemarksRepairsPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
-import {TraineeWing} from '../features/trainee-ops/components/TraineeWing.tsx';
+import {TraineePanel} from '../features/trainee-ops/components/TraineePanel.tsx';
 import {DailyInspectionPanel} from '../features/winch-ops/components/DailyInspectionPanel';
-import {appBackgroundSx, wingDockSx} from '../themes/styles.ts';
+import {appBackgroundSx} from '../themes/styles.ts';
 
 interface WinchTabProps {
     squadronId: string;
@@ -30,9 +29,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {derived} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {reload, isSaving, signInspection, recordCableCheck} = useDayOps();
-    const [wingOpen, setWingOpen] = useState(false);
-    const traineeSn = today.signed_on?.trainee_sn ?? null;
+    const {reload, isSaving, actionError, signInspection, changeTrainee, recordCableCheck} = useDayOps();
 
     switch (today.stage) {
         case 'inspection':
@@ -47,32 +44,27 @@ const StageScreen = ({today}: { today: Today }) => {
             return <SignOnPanel signedOn={today.signed_on}/>;
         case 'launch':
             return (
-                <Box sx={{position: 'relative', width: '100%', maxWidth: 540}}>
-                    <LaunchPanel
-                        cableCheckCompleted={today.cable_check_signed}
-                        isSigningCableCheck={isSaving}
-                        onSignCableCheck={recordCableCheck}
-                    >
-                        <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
+                <LaunchPanel
+                    cableCheckCompleted={today.cable_check_signed}
+                    isSigningCableCheck={isSaving}
+                    onSignCableCheck={recordCableCheck}
+                >
+                    <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
+                    {/* Finish Day fills the row when it is the only one in it. */}
+                    <Stack direction="row" spacing={2}>
+                        <TraineePanel
+                            operatorSn={operatorSn}
+                            operatorName={today.signed_on?.operator.name ?? operatorSn}
+                            traineeSn={today.signed_on?.trainee_sn ?? null}
+                            activeDriverSn={activeLauncherSn}
+                            setActiveDriver={setActiveLauncher}
+                            isSaving={isSaving}
+                            error={actionError}
+                            onChangeTrainee={changeTrainee}
+                        />
                         <FinishDayPanel diHours={today.inspection_hours}/>
-                    </LaunchPanel>
-                    {traineeSn && (
-                        <Box sx={wingDockSx}>
-                            <TraineeWing
-                                open={wingOpen}
-                                onToggle={() => setWingOpen(o => !o)}
-                                isLoading={false}
-                                squadron={squadronId}
-                                operatorSn={operatorSn}
-                                operatorName={today.signed_on?.operator.name ?? operatorSn}
-                                traineeSn={traineeSn}
-                                traineeName={traineeSn}
-                                ActiveDriverSn={activeLauncherSn}
-                                setActiveDriver={setActiveLauncher}
-                            />
-                        </Box>
-                    )}
-                </Box>
+                    </Stack>
+                </LaunchPanel>
             );
         case 'finished':
             return (
