@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {Alert, Box, Button, Stack, TextField, Typography} from '@mui/material';
 import {PopUp} from '../../../core/components/PopUp';
-import {darkTextFieldStyles, getTabButtonStyles} from '../../../themes/styles.ts';
+import {darkTextFieldStyles, tabButtonSx} from '../../../themes/styles.ts';
 import {useDayOps} from '../hooks/useDayOps.ts';
 
 type FinishDayPanelProps = {
@@ -39,7 +39,7 @@ export const FinishDayPanel: React.FC<FinishDayPanelProps> = ({diHours}) => {
                 fullWidth
                 aria-haspopup="dialog"
                 onClick={() => setIsOpen(true)}
-                sx={getTabButtonStyles(false)}
+                sx={tabButtonSx}
             >
                 Finish Day
             </Button>

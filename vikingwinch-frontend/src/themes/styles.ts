@@ -52,22 +52,22 @@ export const errorBannerSx: SxProps<Theme> = {
   color: 'error.main',
 };
 
-export const getTabButtonStyles = (isActive: boolean): SxProps<Theme> => ({
+export const tabButtonSx: SxProps<Theme> = {
   py: 1.5,
   textTransform: 'none',
   fontWeight: 600,
   fontSize: '16px',
   borderRadius: '12px',
   backgroundColor: 'secondary.main',
-  color: isActive ? 'primary.main' : 'text.secondary',
+  color: 'text.secondary',
   border: 2,
-  borderColor: isActive ? 'primary.main' : 'surface.border',
+  borderColor: 'surface.border',
   transition: 'all 0.2s ease',
   '&:hover': {
-    backgroundColor: isActive ? 'background.default' : 'secondary.dark',
-    color: isActive ? 'primary.main' : 'text.primary',
+    backgroundColor: 'secondary.dark',
+    color: 'text.primary',
   },
-});
+};
 
 export const darkTextFieldStyles: SxProps<Theme> = {
   '& .MuiOutlinedInput-root': {
@@ -213,15 +213,6 @@ export const undoButtonSx: SxProps<Theme> = {
     backgroundColor: 'secondary.main',
     color: 'text.primary',
   },
-};
-
-export const elevatedPanel: SxProps<Theme> = {
-  mt: 2,
-  p: 3,
-  backgroundColor: 'secondary.main',
-  border: 1,
-  borderColor: 'surface.border',
-  borderRadius: 3,
 };
 
 export const singleLineCenterTitleSx: SxProps<Theme> = {

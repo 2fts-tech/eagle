@@ -1,9 +1,9 @@
 import React, {useState} from 'react';
-import {Box, Button} from '@mui/material';
+import {Button} from '@mui/material';
 import type {DrumLaunchStatus} from '../types';
 import {RemarksPanel} from './RemarksPanel.tsx';
-import {elevatedPanel, getTabButtonStyles} from '../../../themes/styles.ts';
-import type {SxProps, Theme} from '@mui/material/styles';
+import {PopUp} from '../../../core/components/PopUp';
+import {tabButtonSx} from '../../../themes/styles.ts';
 
 type RemarksRepairsPanelProps = {
     winchId: number;
@@ -15,19 +15,15 @@ export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchI
     const [isOpen, setIsOpen] = useState(false);
 
     return (
-        <Box sx={{width: '100%', p: 0}}>
-            <Button
-                fullWidth
-                onClick={() => setIsOpen(open => !open)}
-                sx={getTabButtonStyles(isOpen)}
-            >
+        <>
+            <Button fullWidth aria-haspopup="dialog" onClick={() => setIsOpen(true)} sx={tabButtonSx}>
                 Remarks
             </Button>
 
-            <Box sx={[elevatedPanel, {display: isOpen ? 'block' : 'none'}] as SxProps<Theme>}>
+            <PopUp open={isOpen} onClose={() => setIsOpen(false)} title="Remarks">
                 <RemarksPanel winchId={winchId} onRefused={onRefused} derived={derived}/>
-            </Box>
-        </Box>
+            </PopUp>
+        </>
     );
 };
 

@@ -4,7 +4,7 @@ import {render, screen} from '@testing-library/react';
 import type {ReactNode} from 'react';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {DrumControl} from '../features/launch-ops/components/DrumControl';
-import {darkTextFieldStyles, errorBannerSx, getSlidingPillBackgroundSx, getTabButtonStyles, slidingPillSx, statusPillSx, wingPanelButton} from './styles';
+import {darkTextFieldStyles, errorBannerSx, getSlidingPillBackgroundSx, slidingPillSx, statusPillSx, tabButtonSx, wingPanelButton} from './styles';
 import {appTheme, clerkAppearance} from './theme';
 
 /** The least that WCAG AA accepts for normal text. */
@@ -71,8 +71,7 @@ describe.each(['dark', 'light'] as const)('The %s theme', (scheme) => {
 
     // A phone leaves a button in its hover state after a tap.
     it.each([
-        ['an open tab button', getTabButtonStyles(true)],
-        ['a closed tab button', getTabButtonStyles(false)],
+        ['a tab button', tabButtonSx],
         ['the trainee button', wingPanelButton],
     ])('has %s that can be read after a tap', (_, styles) => {
         const hover = (styles as States)['&:hover'];

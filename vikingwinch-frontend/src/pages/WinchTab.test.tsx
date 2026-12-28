@@ -254,12 +254,13 @@ describe('WinchTab', () => {
         await openTab(makeToday({launches: {left: [makeLaunch('1')], right: []}}));
         vi.mocked(postRemark).mockRejectedValue(new ApiError(404, 'Launch not found'));
         vi.mocked(getToday).mockResolvedValue(makeToday());
+        await pressReachable('Remarks');
         fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {target: {value: 'PLF'}});
 
-        await press('Submit Remark');
+        await pressReachable('Submit Remark');
 
         expect(screen.getByText('Launch not found')).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: /Left Drum/})).toHaveTextContent('0 launches');
+        expect(screen.getByRole('button', {name: /Left Drum/, hidden: true})).toHaveTextContent('0 launches');
     });
 
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
