@@ -15,6 +15,7 @@ from core.errors import DatabaseUnavailable
 load_dotenv()
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
+DATABASE = os.getenv("FIRESTORE_DATABASE") or "(default)"
 
 OUTAGES = (
     google.ServiceUnavailable, google.DeadlineExceeded, google.Aborted, google.ResourceExhausted, google.RetryError,
@@ -55,7 +56,7 @@ class TransactionRunner(Generic[Repos]):
 
     async def _transact(self, fn: Callable[[Repos], Awaitable[Result]], read_only: bool) -> Result:
         # Made here, not in __init__, because it belongs to the event loop it is made in.
-        client = self._client = self._client or AsyncClient(project=PROJECT)
+        client = self._client = self._client or AsyncClient(project=PROJECT, database=DATABASE)
         tries = 0
 
         async def attempt(tx: AsyncTransaction) -> Result:
