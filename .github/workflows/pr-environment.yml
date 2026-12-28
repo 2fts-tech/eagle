@@ -3,7 +3,7 @@ name: PR environment
 # Gives each PR into dev its own site, API and database, with sample data.
 # Closing the PR deletes them. PRs from forks get nothing.
 #
-# It is skipped until the repository variables below exist. See infra/README.md.
+# It is skipped until PR_WORKLOAD_IDENTITY_PROVIDER exists. See infra/README.md.
 on:
   pull_request:
     branches: [dev]
@@ -150,10 +150,13 @@ jobs:
       - *terraform
       - *init
 
+      # Fails if the site was never put up. That must not stop the rest from being deleted.
+      - name: Delete the site
+        working-directory: vikingwinch-frontend # the Firebase tool needs firebase.json
+        run: >-
+          npx --yes firebase-tools@16.0.1 hosting:channel:delete "$NAME"
+          --site "$PROJECT" --project "$PROJECT" --force
+          || echo "::warning::The site was not deleted. Its link expires 30 days after the last push."
+
       - name: Delete the database and API
         run: terraform -chdir=infra/pull-request destroy -auto-approve
-
-      # Fails harmlessly if the site was never put up. Links also expire on their own.
-      - name: Delete the site
-        continue-on-error: true
-        run: npx --yes firebase-tools@16.0.1 hosting:channel:delete "$NAME" --site "$PROJECT" --project "$PROJECT" --force
