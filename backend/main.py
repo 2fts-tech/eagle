@@ -1,18 +1,19 @@
 import os
 
-from fastapi import FastAPI, Request, status, Depends
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from core.errors import (
     Conflict, DatabaseUnavailable, DomainError, Forbidden, NotFound, RuleViolation, ServiceUnavailable,
 )
-from dependencies import get_transaction_runner
 from domain.day_log.router import router as day_log_router
 from domain.home.router import router as home_router
 from domain.launch.router import router as launch_router
 from domain.winch.router import router as winch_router
 from domain.reset.router import router as reset_router
+
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 async def db_unavailable_handler(request: Request, exc: Exception):
@@ -37,6 +38,11 @@ async def domain_error_handler(request: Request, exc: DomainError):
         status_code=DOMAIN_ERROR_STATUS[type(exc)],
         content={"detail": str(exc)},
     )
+
+
+async def bug_handler(request: Request, exc: Exception):
+    """The usual answer to a bug, but not cached. It is sent after the middleware, so sets this itself."""
+    return PlainTextResponse("Internal Server Error", status_code=500, headers=NO_STORE)
 
 
 is_production = os.getenv("ENVIRONMENT", "local") == "production"
@@ -65,13 +71,30 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def accept_api_prefix(request: Request, call_next):
+    """Firebase Hosting forwards /api/home as it is, so every path also works with /api in front."""
+    if request.scope["path"].startswith("/api/"):
+        request.scope["root_path"] = "/api"  # the part of the path that routes leave out
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def forbid_caching(request: Request, call_next):
+    """Firebase Hosting has a shared cache in front of the API, and phones have their own."""
+    response = await call_next(request)
+    response.headers.update(NO_STORE)
+    return response
+
+
 app.add_exception_handler(DatabaseUnavailable, db_unavailable_handler)
 app.add_exception_handler(DomainError, domain_error_handler)
+app.add_exception_handler(Exception, bug_handler)
+
 
 @app.get("/health", tags=["meta"])
-async def health(tx=Depends(get_transaction_runner)):
-    """Reads one record, which need not exist, to see whether the database answers."""
-    await tx.read(lambda repos: repos.squadrons.exists("health"))
+async def health():
+    """Says the API is running. Anyone can call it, so it does not use the database."""
     return {"status": "ok"}
 
 app.include_router(day_log_router)

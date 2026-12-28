@@ -90,6 +90,7 @@ The interactive API documentation will be available at: **[http://127.0.0.1:8000
 
 The backend tests use the emulator too, in a project of their own, so your local data is safe:
 ```bash
+uv pip install -r requirements-dev.txt
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 uv run pytest
 ```
 

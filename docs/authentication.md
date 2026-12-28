@@ -30,10 +30,10 @@ Clerk authentication and API authentication are separate concepts:
 - The Clerk session establishes that the browser user is signed in.
 - A Clerk JWT template creates a token intended for the Viking Winch API.
 
-The template name is configurable through `VITE_CLERK_JWT_TEMPLATE` and defaults to `vikingwinch_api`:
+The template name is configurable through `VITE_CLERK_JWT_TEMPLATE` and defaults to `eagle_api`:
 
 ```text
-VITE_CLERK_JWT_TEMPLATE=vikingwinch_api
+VITE_CLERK_JWT_TEMPLATE=eagle_api
 ```
 
 When `App` mounts, it registers a token provider with `setApiTokenProvider`. That provider calls:
@@ -46,7 +46,7 @@ The template must produce a token whose issuer, audience, and signing keys match
 
 ```text
 CLERK_ISSUER=https://your-clerk-issuer
-CLERK_AUDIENCE=vikingwinch_api
+CLERK_AUDIENCE=eagle_api
 CLERK_JWKS_URL=https://your-clerk-issuer/.well-known/jwks.json
 ```
 
@@ -147,7 +147,7 @@ Endpoints also receive the principal explicitly and pass it to their service. Th
 - Router dependency: “Is there a valid authenticated principal?”
 - `AuthorizationService`, called by the service: “Can this principal access this exact resource?”
 
-The `/health` endpoint is intentionally separate and remains usable for service/database health checks. It checks database connectivity, not user authentication.
+The `/health` endpoint is intentionally separate and needs no token. It only says that the API is running. It does not use the database, because anyone can call it and each read counts towards the bill.
 
 ## Development reset authorization
 
@@ -222,7 +222,7 @@ CLERK_SECRET_KEY=...
 The frontend needs:
 
 ```text
-VITE_CLERK_JWT_TEMPLATE=vikingwinch_api
+VITE_CLERK_JWT_TEMPLATE=eagle_api
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=...
 VITE_API_URL=...
 ```
@@ -259,7 +259,7 @@ Invited user signs in to Clerk (email or Microsoft)
 Clerk session is available in the React app
         |
         v
-getToken({ template: "vikingwinch_api" })
+getToken({ template: "eagle_api" })
         |
         v
 apiFetch adds Authorization: Bearer <JWT>
@@ -305,4 +305,4 @@ Before deploying the authenticated stack:
 7. Confirm the frontend sends an `Authorization` header to a protected endpoint.
 8. Confirm requests without a token receive `401`.
 9. Confirm a valid user from another squadron receives `403` for the protected resource.
-10. Keep `/health` available for platform health checks, but do not use it as proof that protected business routes are accessible.
+10. Keep `/health` available for platform health checks, but do not use it as proof that the database answers or that protected routes work.

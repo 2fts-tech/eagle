@@ -1,6 +1,19 @@
-__pycache__
+**/__pycache__
 .pytest_cache
+.ruff_cache
+.venv
 .coverage
+.coveragerc
+.importlinter
 .env
 .env.*
 database/real_seed.*
+# Tests and files the running API does not use
+tests
+conftest.py
+**/test_*.py
+requirements-dev.txt
+pyproject.toml
+uv.lock
+firebase.json
+firestore.rules

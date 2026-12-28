@@ -780,12 +780,48 @@ async def test_signing_in_without_a_database_gives_a_retryable_error(clerk, lose
 
 
 @pytest.mark.asyncio
-async def test_health_reports_the_database(world, lose_the_database):
+async def test_health_answers_without_the_database(lose_the_database):
+    """Anyone can call it, so it must not use up database reads."""
+    lose_the_database()
+
     healthy = await call("GET", "/health")
+
     assert (healthy.status_code, healthy.json()) == (200, {"status": "ok"})
 
+
+# --- Firebase Hosting ---
+
+
+@pytest.mark.asyncio
+async def test_paths_work_with_and_without_api_in_front(world):
+    """Firebase Hosting forwards /api/home as it is. Local development asks for /home."""
+    for prefix in ("", "/api"):
+        assert (await call("GET", f"{prefix}/health")).status_code == 200
+        assert (await call("GET", f"{prefix}/winches/1/today")).status_code == 200
+        assert_refused(await call("GET", f"{prefix}/winches/999/today"), 404, WINCH_NOT_FOUND)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["", "/api"])
+async def test_no_answer_may_be_cached(prefix, world, monkeypatch, lose_the_database):
+    async def crash(*args):
+        raise RuntimeError("a bug")
+
+    answers = [
+        await call("GET", f"{prefix}/health"),
+        await call("GET", f"{prefix}/winches/1/today"),
+        await call("GET", f"{prefix}/winches/999/today"),
+        await call("GET", f"{prefix}/winches/not-a-number/today"),
+        await call("GET", f"{prefix}/no-such-page"),
+    ]
+    with monkeypatch.context() as patched:
+        patched.setattr(WinchRepository, "get", crash)
+        answers.append(await call("GET", f"{prefix}/winches/1/today"))
     lose_the_database()
-    assert_outage(await call("GET", "/health"))
+    answers.append(await call("GET", f"{prefix}/winches/1/today"))
+
+    assert [answer.status_code for answer in answers] == [200, 200, 404, 422, 404, 500, 503]
+    assert [answer.headers.get_list("cache-control") for answer in answers] == [["no-store"]] * len(answers)
 
 
 # --- Every endpoint ---

@@ -11,8 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the rest of the backend code
 COPY . .
 
-# Expose default port (overridden at runtime by Railway's $PORT)
+# The API writes no files, so it does not need to be root
+USER nobody
+
+# Cloud Run chooses the port and sets PORT. Locally it is 8000
 EXPOSE 8000
 
-# Dual-stack IPv6 (::) for Railway private networking
-CMD ["sh", "-c", "exec uvicorn main:app --host \"::\" --port ${PORT:-8000} --workers 2"]
+# One worker, because Cloud Run adds containers when it gets busy
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

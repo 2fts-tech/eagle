@@ -19,7 +19,7 @@ from domain.user.service import UserService
 logger = logging.getLogger(__name__)
 
 # Load the repository-level .env when the API is started from either the
-# repository root or the backend directory. Railway uses injected variables.
+# repository root or the backend directory. Cloud Run sets the variables itself.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 bearer_scheme = HTTPBearer(auto_error=False)
