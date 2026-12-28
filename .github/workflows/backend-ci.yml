@@ -3,6 +3,8 @@ name: Backend Tests with Coverage
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # deploy-test.yml calls this on a push to dev. Every step runs then.
+  workflow_call:
 
 jobs:
   backend-test:
@@ -16,6 +18,7 @@ jobs:
 
       - uses: dorny/paths-filter@v3
         id: filter
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             backend:
@@ -23,7 +26,7 @@ jobs:
               - 'docker-compose.yml'
 
       - name: Set up Python
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -31,27 +34,27 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
 
       - name: Install dependencies
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         run: pip install -r requirements-dev.txt
 
       - name: Start the Firestore emulator
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         run: docker compose up -d --wait firestore
 
       - name: Run tests with coverage
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
         run: coverage run -m pytest
 
       - name: Generate coverage report
-        if: always() && steps.filter.outputs.backend == 'true'
+        if: always() && steps.filter.outputs.backend != 'false'
         run: coverage report -m --fail-under=80
 
       - name: Lint
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         run: ruff check . --exclude tests
 
       - name: Check layer rules
-        if: steps.filter.outputs.backend == 'true'
+        if: steps.filter.outputs.backend != 'false'
         run: lint-imports --no-cache

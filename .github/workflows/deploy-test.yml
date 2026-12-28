@@ -1,0 +1,95 @@
+name: Deploy to the test project
+
+# Runs the tests, then puts the API on Cloud Run and the site on Firebase
+# Hosting. The deploy is skipped until both repository variables below exist.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the running one to finish.
+concurrency: deploy-test
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+
+  deploy:
+    needs: [backend, frontend]
+    if: >-
+      github.ref == 'refs/heads/dev' &&
+      vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.VITE_CLERK_PUBLISHABLE_KEY != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets this job sign in to Google without a stored key
+    env:
+      PROJECT: eagle-test-10401
+      REGION: europe-west2
+      IMAGE: europe-west2-docker.pkg.dev/eagle-test-10401/eagle/api:${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vikingwinch-frontend/package-lock.json
+
+      # Build everything first, so a broken build changes nothing live.
+      - name: Build the API container
+        run: docker build --tag "$IMAGE" backend
+
+      - name: Build the site
+        working-directory: vikingwinch-frontend
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+          VITE_CLERK_JWT_TEMPLATE: eagle_api
+          VITE_API_URL: /api
+          VITE_ENVIRONMENT: preview
+        run: |
+          npm ci
+          npm run build -- --mode preview
+
+      - name: Stop if a Clerk secret key is in the site
+        working-directory: vikingwinch-frontend
+        run: |
+          if grep -rlE 'sk_(test|live)_[A-Za-z0-9]{8}' dist; then
+            echo "::error::The files above contain a Clerk secret key."
+            exit 1
+          fi
+
+      - name: Sign in to Google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: github-deploy@eagle-test-10401.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Push the API container
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker push "$IMAGE"
+
+      # Only the image changes. The settings made in the console stay.
+      - name: Deploy the API
+        run: |
+          gcloud run deploy eagle-api --image "$IMAGE" --region "$REGION" --project "$PROJECT" --quiet
+          gcloud run services update-traffic eagle-api --to-latest --region "$REGION" --project "$PROJECT" --quiet
+
+      # Must come after the API: Hosting ties the site to the API version live now.
+      - name: Deploy the site
+        working-directory: vikingwinch-frontend
+        run: npx --yes firebase-tools@16.0.1 deploy --only hosting --project "$PROJECT" --non-interactive
+
+      - name: Check the API answers through the site
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors "https://$PROJECT.web.app/api/health"

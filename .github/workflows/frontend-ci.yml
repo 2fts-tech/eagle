@@ -3,6 +3,8 @@ name: Frontend Tests with Coverage
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # deploy-test.yml calls this on a push to dev. Every step runs then.
+  workflow_call:
 
 jobs:
   frontend-test:
@@ -16,13 +18,14 @@ jobs:
 
       - uses: dorny/paths-filter@v3
         id: filter
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             frontend:
               - 'vikingwinch-frontend/**'
 
       - name: Setup Node.js
-        if: steps.filter.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend != 'false'
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,17 +33,17 @@ jobs:
           cache-dependency-path: vikingwinch-frontend/package-lock.json
 
       - name: Install dependencies
-        if: steps.filter.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend != 'false'
         run: npm ci
 
       - name: Run typecheck
-        if: steps.filter.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend != 'false'
         run: npx tsc -b
 
       - name: Run oxlint
-        if: steps.filter.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend != 'false'
         run: npx oxlint -c .oxlintrc.json
 
       - name: Run Vitest
-        if: steps.filter.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend != 'false'
         run: npx vitest run --coverage
