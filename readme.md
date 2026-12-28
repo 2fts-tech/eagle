@@ -4,7 +4,7 @@
 
 # EAGLE
 
-A digital log for glider winches
+**E**lectronic **A**rchive of **G**round **L**aunch **E**vents
 
 </div>
 
