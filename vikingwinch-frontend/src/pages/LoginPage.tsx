@@ -53,7 +53,6 @@ export const LoginPage: React.FC = () => {
                         alignItems: 'center',
                         borderRadius: '24px',
                         background: 'rgba(30, 41, 59, 0.8)',
-                        backdropFilter: 'blur(12px)',
                         border: '1px solid rgba(255,255,255,0.05)'
                     }}
                 >

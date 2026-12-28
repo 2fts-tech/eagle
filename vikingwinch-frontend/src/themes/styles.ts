@@ -21,7 +21,6 @@ export const glassPanelSx: SxProps<Theme> = {
   flexDirection: 'column',
   alignItems: 'center',
   backgroundColor: 'surface.card',
-  backdropFilter: 'blur(20px)',
   borderRadius: '24px',
   color: 'text.primary',
   border: 1,
@@ -192,7 +191,6 @@ export const darkBlueButton: SxProps<Theme> = {
   px: 2,
   fontSize: '15px',
   fontWeight: 600,
-  backdropFilter: 'blur(4px)',
   transition: 'all 0.2s ease',
   mt: 1,
   '&:hover': {
@@ -431,7 +429,6 @@ export const wingPanel = (open: boolean, wingSize: number | string): SxProps<The
   boxSizing: 'border-box',
   px: 1,
   backgroundColor: 'surface.card',
-  backdropFilter: 'blur(20px)',
   border: open ? 1 : 'none',
   borderColor: 'surface.border',
   borderRadius: {xs: '0 0 16px 16px', md: '0 16px 16px 0'},
