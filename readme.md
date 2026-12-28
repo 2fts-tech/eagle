@@ -1,108 +1,61 @@
-# 🚁 Viking Winch 
+# EAGLE
 
-> A digital solution to modernize physical winch logkeeping.
+EAGLE replaces the paper winch log at gliding squadrons.
 
-Viking Winch is a comprehensive full-stack application designed to replace traditional paper-based winch logs. Built for reliability and ease of use, it streamlines the recording of launch data, providing real-time insights and a durable digital trail for soaring and gliding operations.
+## Run a test copy on your computer
 
-## 🏗️ Architecture & Tech Stack
+You need Linux, a Mac, or WSL on Windows.
 
-Viking Winch is built with a modern, robust technology stack designed for performance and maintainability:
+1. Install [Docker](https://docs.docker.com/get-started/get-docker/), [Node.js](https://nodejs.org/) 22.12 or newer, and [Python](https://www.python.org/downloads/) 3.11 or newer (on Ubuntu, also `python3-venv`).
+2. Get the code: `git clone https://github.com/2fts-tech/eagle.git && cd eagle`
+3. Make your settings files: `cp .env.example .env && cp vikingwinch-frontend/.env.example vikingwinch-frontend/.env`
+4. Ask a maintainer for a test account and the test Clerk keys, and put the keys in those two files.
+5. Run `./start.sh`, open <http://localhost:5173> and sign in.
 
-- **Frontend**: React, TypeScript, and Vite for a lightning-fast, responsive user interface. ⚛️
-- **Backend**: FastAPI (Python) for a high-performance, asynchronous REST API. ⚡
-- **Database**: Firestore, with its emulator for local work and tests. 🗄️
-- **Infrastructure**: Docker for containerized database provisioning. 🐳
+Apart from sign-in, everything runs on your computer, with made-up data. Ctrl+C stops the app and `./stop.sh` stops the database, which then forgets everything.
 
-## 📋 Prerequisites
+## How it fits together
 
-Ensure your development environment meets the following requirements:
-
-- **Python**: `>=3.11` 🐍
-- **Node.js**: `>=18` recommended 🟢
-- **Docker**: Installed and running (along with Docker Compose) 📦
-- **uv**: Fast Python package installer and resolver (`curl -LsSf https://astral.sh/uv/install.sh | sh`) 🚀
-
-## 🚀 Quick Start
-
-We provide convenience scripts to start and stop the entire stack effortlessly.
-
-### Using Fish Shell 🐟
-
-```fish
-./start.fish
-./stop.fish
+```mermaid
+flowchart LR
+    browser["Browser<br/>(React app)"] -->|"1. signs in"| clerk["Clerk"]
+    browser -->|"2. sends /api request with token"| hosting["Firebase Hosting"]
+    hosting -->|"3. passes it on"| api["API on Cloud Run<br/>(FastAPI)"]
+    api -->|"4. checks token"| clerk
+    api -->|"5. reads and writes"| firestore[("Firestore")]
 ```
 
-### Using Bash Shell 🐚
+The browser never talks to Firestore itself. Every read and write goes through the API, which checks who is asking and what they may see.
+
+| Part | What it does | Online | On your computer |
+|---|---|---|---|
+| App (`vikingwinch-frontend/`) | The screens. React and TypeScript | Firebase Hosting | Vite, port 5173 |
+| API (`backend/`) | The rules and permissions. Python and FastAPI | Cloud Run | uvicorn, port 8000 |
+| Database | Winches, launches and people | Firestore | Firestore emulator in Docker, port 8080 |
+| Sign-in | Accounts and passwords | Clerk | Clerk, with the test keys |
+
+On your computer there is no Firebase Hosting, so the app calls the API directly.
+
+Inside the code:
+
+- **API:** `backend/domain/` has a folder for each subject, such as `launch`. A request goes router → service → repository. [Diagram and rules](docs/diagrams/backend-domain-diagram.md)
+- **App:** `src/app/` puts together the screens from `src/features/`, and both use `src/core/`. [Diagram and rules](docs/diagrams/frontend-feature-diagram.md)
+- **Database:** [what is stored where](docs/adr/0004-firestore.md)
+- **Sign-in:** [how it works, and every setting](docs/authentication.md)
+
+## Working on the code
+
+While the app is running, the API's own documentation is at <http://localhost:8000/docs>.
+
+Run `./start.sh` once before the tests, and start each of these from the top folder. The backend tests need the database it starts, but keep their data apart from yours.
 
 ```bash
-./start.sh
-./stop.sh
-```
-
-## 🛠️ Manual Setup & Configuration
-
-If you prefer to run the components manually, follow these instructions.
-
-### 1. Environment Configuration ⚙️
-
-Both the frontend and backend require environment variables to function correctly.
-
-**Frontend Configuration:**
-Copy the template and set your Clerk keys.
-```bash
-cd vikingwinch-frontend
-cp .env.example .env
-```
-Ensure `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `VITE_CLERK_JWT_TEMPLATE` are set (see `docs/authentication.md` §8).
-
-**Backend Configuration:**
-Create a `.env` file in the `backend/` directory:
-```env
-GOOGLE_CLOUD_PROJECT=demo-eagle
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
-ENVIRONMENT=local
-```
-
-### 2. Database Initialization 🗄️
-
-Ensure the Docker daemon is running, then start the Firestore emulator:
-```bash
-sudo systemctl enable --now docker
-docker compose up -d --wait firestore
-```
-The emulator forgets everything when it stops.
-
-### 3. Backend Setup 🐍
-
-Load the squadrons, winches and sample users, then start the API server:
-```bash
+# Backend
 cd backend
-# Adds what is missing and leaves everything else alone
-uv run python seed.py database/seed.json
+.venv/bin/pip install -r requirements-dev.txt
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 .venv/bin/python -m pytest
 
-# Start the API server
-uv run uvicorn main:app
-```
-*(A `503 Service Unavailable` error means the API cannot reach the emulator. Check that it is running.)*
-
-The interactive API documentation will be available at: **[http://127.0.0.1:8000/docs#/](http://127.0.0.1:8000/docs#/)**
-
-The backend tests use the emulator too, in a project of their own, so your local data is safe:
-```bash
-uv pip install -r requirements-dev.txt
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 uv run pytest
-```
-
-How the data is laid out is in [ADR 0004](docs/adr/0004-firestore.md).
-
-### 4. Frontend Setup 💻
-
-In a new terminal window, install dependencies and start the Vite development server:
-```bash
+# Frontend
 cd vikingwinch-frontend
-npm install
-npm run dev
+npx vitest run
 ```
-
-The application will be accessible at the local URL provided by Vite (typically `http://localhost:5173`).
