@@ -15,7 +15,13 @@ describe('LoginPage', () => {
         const signIn = screen.getByTestId('clerk-sign-in');
         expect(within(signIn).getByRole('button', {name: 'Sign In'})).toBeInTheDocument();
         expect(signIn).toHaveAttribute('data-mode', 'modal');
-        expect(screen.getAllByRole('button')).toHaveLength(1);
+        expect(screen.getAllByRole('button', {name: /sign in/i})).toHaveLength(1);
+    });
+
+    it('can be switched to light mode', () => {
+        render(<LoginPage/>);
+
+        expect(screen.getByRole('button', {name: 'Switch to light mode'})).toBeInTheDocument();
     });
 
     it('does not offer public sign-up or a separate Microsoft button', () => {

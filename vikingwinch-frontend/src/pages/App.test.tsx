@@ -109,6 +109,7 @@ describe('App', () => {
         render(<App/>);
         expect(await screen.findByText(shown)).toBeInTheDocument();
         expect(screen.queryByTestId('winch-ops-page')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Switch to light mode'})).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: 'Log out'}));
         expect(mockSignOut).toHaveBeenCalledOnce();
         consoleSpy.mockRestore();

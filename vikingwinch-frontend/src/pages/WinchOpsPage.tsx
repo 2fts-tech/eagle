@@ -19,6 +19,7 @@ import {
     compactToolbarSx,
     compactUserButtonWrapperSx,
 } from '../themes/styles.ts';
+import {ThemeToggle} from '../themes/ThemeToggle';
 
 interface WinchOpsPageProps {
     home: Home;
@@ -84,8 +85,12 @@ export const WinchOpsPage = ({ home, reloadHome }: WinchOpsPageProps) => {
                         {operator.service_no}
                     </Typography>
                     <DevResetDayControl/>
-                    <Box sx={compactUserButtonWrapperSx}>
-                        <UserButton/>
+                    {/* Kept together, on the right, when the bar wraps on a narrow phone. */}
+                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1, ml: 'auto'}}>
+                        <ThemeToggle/>
+                        <Box sx={compactUserButtonWrapperSx}>
+                            <UserButton/>
+                        </Box>
                     </Box>
                 </Toolbar>
             </AppBar>

@@ -1,10 +1,10 @@
-import {ClerkProvider} from '@clerk/react';
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ThemeProvider} from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import './index.css';
-import {appTheme, clerkAppearance} from './themes/theme';
+import {appThemeProps} from './themes/theme';
+import {ThemedClerkProvider} from './themes/ThemedClerkProvider';
 import App from './pages/App.tsx';
 
 // Support official Clerk integration variables (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) alongside VITE_ prefix
@@ -35,12 +35,12 @@ const renderApp = () => {
 
     createRoot(document.getElementById('root')!).render(
         <StrictMode>
-            <ClerkProvider publishableKey={PUBLISHABLE_KEY} afterSignOutUrl="/" appearance={clerkAppearance(appTheme.palette)}>
-                <ThemeProvider theme={appTheme}>
-                    <CssBaseline/>
+            <ThemeProvider {...appThemeProps}>
+                <CssBaseline enableColorScheme/>
+                <ThemedClerkProvider publishableKey={PUBLISHABLE_KEY}>
                     <App/>
-                </ThemeProvider>
-            </ClerkProvider>
+                </ThemedClerkProvider>
+            </ThemeProvider>
         </StrictMode>
     );
 };

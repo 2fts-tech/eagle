@@ -27,6 +27,9 @@
 #root:empty {
   background: #181825;
 }
+.light #root:empty {
+  background: #f6f8fa;
+}
 
 body {
   margin: 0;

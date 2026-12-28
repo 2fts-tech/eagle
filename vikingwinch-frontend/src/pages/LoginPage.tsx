@@ -3,6 +3,7 @@ import {Box, Button, Container, Paper, Typography} from '@mui/material';
 import {alpha} from '@mui/material/styles';
 import {SignInButton} from '@clerk/react';
 import {pageGradient} from '../themes/styles';
+import {ThemeToggle} from '../themes/ThemeToggle';
 import winchLogo from '../assets/SkylaunchWinchPixel.png';
 
 export const LoginPage: React.FC = () => {
@@ -18,6 +19,7 @@ export const LoginPage: React.FC = () => {
                 overflow: 'hidden'
             }}
         >
+            <ThemeToggle sx={{position: 'absolute', top: 16, right: 16, zIndex: 1}}/>
             {/* Background Graphic - Left Drum (Primary Blue) */}
             <Box
                 sx={{

@@ -290,3 +290,11 @@ export const appTheme = createTheme({
         },
     },
 });
+
+/** Opens in dark mode, whatever the device is set to, until the user picks light. */
+export const appThemeProps = {
+    theme: appTheme,
+    defaultMode: 'dark',
+    noSsr: true,
+    disableTransitionOnChange: true,
+} as const;
