@@ -6,7 +6,7 @@ import {useDayOps} from '../hooks/useDayOps.ts';
 import {
     actionLabelWrapSx,
     glassPanelSx,
-    glowingPrimaryButtonSx
+    mainButtonSx
 } from '../../../themes/styles.ts';
 import type {SxProps, Theme} from '@mui/material/styles';
 
@@ -42,7 +42,7 @@ export const SignOnPanel: React.FC<SignOnPanelProps> = ({signedOn}) => {
                 fullWidth
                 disabled={isSaving}
                 onClick={() => recordSignOn(null)}
-                sx={glowingPrimaryButtonSx}
+                sx={mainButtonSx}
             >
                 <Box component="span" sx={actionLabelWrapSx}>
                     Walkaround complete.

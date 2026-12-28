@@ -6,7 +6,7 @@ import {
     darkTextFieldStyles,
     errorBannerSx,
     glassPanelSx,
-    glowingPrimaryButtonSx,
+    mainButtonSx,
     responsiveMetricColumnSx,
     responsiveMetricRowSx,
 } from '../../../themes/styles.ts';
@@ -197,13 +197,12 @@ export const DailyInspectionPanel: React.FC<DailyInspectionPanelProps> = ({
 
             <Button
                 variant="contained"
-                color="success"
                 disabled={isSigning || !hasRequiredValues}
                 onClick={() => {
                     if (hasRequiredValues) onSign({left: parsedLeft, right: parsedRight, hours: parsedHours});
                 }}
                 sx={[
-                    glowingPrimaryButtonSx,
+                    mainButtonSx,
                     {py: 2, px: 5},
                 ] as SxProps<Theme>}
             >

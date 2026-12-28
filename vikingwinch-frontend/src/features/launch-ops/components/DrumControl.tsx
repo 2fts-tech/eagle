@@ -2,7 +2,7 @@ import {Box, Button, Chip, Stack, Typography} from '@mui/material';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
 import type {DrumPosition} from '../../../core/types';
 import {useEffect, useState} from 'react';
-import {burnButtonSx, darkBlueButton, giantLaunchButtonSx, launchCountChipSx} from "../../../themes/styles.ts";
+import {burnButtonSx, giantLaunchButtonSx, launchCountChipSx, undoButtonSx} from "../../../themes/styles.ts";
 
 function formatTimeAgo(timestamp: string | number | Date): string {
     const time = new Date(timestamp).getTime();
@@ -102,7 +102,7 @@ export const DrumControl = ({
                 fullWidth
                 disabled={isLoading || launches === 0}
                 onClick={onUndo}
-                sx={darkBlueButton}
+                sx={undoButtonSx}
             >
                 − Undo {drumType === 'left' ? 'Left' : 'Right'}
             </Button>

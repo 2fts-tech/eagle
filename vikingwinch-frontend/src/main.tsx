@@ -4,7 +4,8 @@ import {createRoot} from 'react-dom/client';
 import {ThemeProvider} from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import './index.css';
-import {appTheme} from './themes/theme'; // Import your new theme
+import {mocha} from './themes/catppuccin';
+import {appTheme, clerkAppearance} from './themes/theme';
 import App from './pages/App.tsx';
 
 // Support official Clerk integration variables (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) alongside VITE_ prefix
@@ -17,7 +18,7 @@ const renderApp = () => {
     if (!PUBLISHABLE_KEY) {
         createRoot(document.getElementById('root')!).render(
             <div style={{
-                color: 'white',
+                color: mocha.text,
                 padding: '2rem',
                 textAlign: 'center',
                 fontFamily: 'sans-serif',
@@ -36,7 +37,7 @@ const renderApp = () => {
 
     createRoot(document.getElementById('root')!).render(
         <StrictMode>
-            <ClerkProvider publishableKey={PUBLISHABLE_KEY} afterSignOutUrl="/">
+            <ClerkProvider publishableKey={PUBLISHABLE_KEY} afterSignOutUrl="/" appearance={clerkAppearance}>
                 <ThemeProvider theme={appTheme}>
                     <CssBaseline/>
                     <App/>

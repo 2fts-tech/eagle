@@ -1,11 +1,11 @@
 import type {SxProps, Theme} from '@mui/material/styles';
 import {alpha} from '@mui/material/styles';
-import {appTheme} from './theme';
+import {mocha} from './catppuccin';
 
 
 export const appBackgroundSx: SxProps<Theme> = {
   flexGrow: 1,
-  background: 'radial-gradient(circle at top right, #1e1b4b, #0f172a)', // Consider moving these to theme palette eventually
+  background: `radial-gradient(circle at top right, ${mocha.base}, ${mocha.crust})`,
   backgroundAttachment: 'fixed',
   display: 'flex',
   alignItems: 'flex-start',
@@ -21,29 +21,21 @@ export const glassPanelSx: SxProps<Theme> = {
   flexDirection: 'column',
   alignItems: 'center',
   backgroundColor: 'surface.card',
-  backdropFilter: 'blur(20px)',
   borderRadius: '24px',
   color: 'text.primary',
   border: 1,
   borderColor: 'surface.border',
-  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+  boxShadow: `0 8px 32px ${alpha(mocha.crust, 0.6)}`,
   width: '100%',
   position: 'relative'
 };
 
-export const glowingPrimaryButtonSx: SxProps<Theme> = {
-  backgroundColor: 'primary.main',
-  color: 'primary.contrastText',
+export const mainButtonSx: SxProps<Theme> = {
   py: 1.5,
   fontSize: '16px',
   fontWeight: 600,
   textTransform: 'none',
   borderRadius: '12px',
-  boxShadow: (theme) => `0 4px 14px 0 ${alpha(theme.palette.primary.main, 0.39)}`,
-  '&:hover': {
-    backgroundColor: 'primary.dark',
-    boxShadow: (theme) => `0 6px 20px ${alpha(theme.palette.primary.main, 0.23)}`
-  }
 };
 
 export const errorBannerSx: SxProps<Theme> = {
@@ -62,16 +54,14 @@ export const getTabButtonStyles = (isActive: boolean): SxProps<Theme> => ({
   fontWeight: 600,
   fontSize: '16px',
   borderRadius: '12px',
-  backgroundColor: isActive ? 'primary.main' : 'secondary.main',
-  color: isActive ? 'primary.contrastText' : 'text.secondary',
-  border: 1,
+  backgroundColor: 'secondary.main',
+  color: isActive ? 'primary.main' : 'text.secondary',
+  border: 2,
   borderColor: isActive ? 'primary.main' : 'surface.border',
-  boxShadow: isActive ? `0 2px 8px ${alpha(appTheme.palette.primary.main, 0.5)}` : 'none',
   transition: 'all 0.2s ease',
   '&:hover': {
-    backgroundColor: isActive ? 'primary.dark' : 'secondary.dark',
-    color: 'primary.contrastText',
-    borderColor: isActive ? 'primary.main' : 'surface.border',
+    backgroundColor: isActive ? 'background.default' : 'secondary.dark',
+    color: isActive ? 'primary.main' : 'text.primary',
   },
 });
 
@@ -135,7 +125,8 @@ export const toggleContainerSx: SxProps<Theme> = {
   p: '4px',
   borderRadius: '14px',
   backgroundColor: 'background.default',
-  border: '1px solid rgba(255,255,255,0.08)',
+  border: 1,
+  borderColor: 'surface.border',
 };
 
 export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxProps<Theme> => ({
@@ -144,9 +135,11 @@ export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxPro
   bottom: '4px',
   left: '4px',
   width: 'calc(50% - 4px)',
+  boxSizing: 'border-box',
   borderRadius: '10px',
-  backgroundColor: 'primary.main',
-  boxShadow: '0 4px 12px rgba(41,112,255,0.35)',
+  backgroundColor: 'secondary.main',
+  border: 1,
+  borderColor: 'primary.main',
   transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
   transform: isSecondOptionActive ? 'translateX(100%)' : 'translateX(0)',
   zIndex: 0,
@@ -172,7 +165,7 @@ export const slidingPillSx: SxProps<Theme> = {
     },
     '&.Mui-selected': {
       backgroundColor: 'transparent',
-      color: 'text.primary',
+      color: 'primary.main',
       '&:hover': {
         backgroundColor: 'transparent',
       },
@@ -181,34 +174,41 @@ export const slidingPillSx: SxProps<Theme> = {
 };
 
 
-export const darkBlueButton: SxProps<Theme> = {
-  backgroundColor: (theme) => alpha(theme.palette.primary.main, 0.05),
+export const winchButtonSx: SxProps<Theme> = {
+  backgroundColor: 'secondary.main',
   border: 2,
   borderColor: 'primary.main',
   color: 'text.primary',
   textTransform: 'none',
   borderRadius: '16px',
-  py: 1.5,
   px: 2,
   fontSize: '15px',
   fontWeight: 600,
-  backdropFilter: 'blur(4px)',
   transition: 'all 0.2s ease',
   mt: 1,
   '&:hover': {
-    backgroundColor: 'primary.main',
-    color: 'primary.contrastText', // automatically uses white/black based on primary color
+    backgroundColor: 'background.default',
     transform: 'scale(1.02)',
-    boxShadow: (theme) => `0 8px 24px ${alpha(theme.palette.primary.main, 0.5)}`,
-    borderColor: 'transparent'
   },
-  '&:disabled': {
-    opacity: 0.5,
-    color: 'text.disabled',
-    borderColor: 'surface.border', // or alpha('#fff', 0.1) if surface.border isn't defined
-  }
 };
 
+export const undoButtonSx: SxProps<Theme> = {
+  border: 1,
+  borderColor: 'surface.border',
+  color: 'text.secondary',
+  textTransform: 'none',
+  borderRadius: '16px',
+  py: 1,
+  px: 1,
+  fontSize: '15px',
+  fontWeight: 500,
+  mt: 1,
+  '&:hover': {
+    borderColor: 'surface.border',
+    backgroundColor: 'secondary.main',
+    color: 'text.primary',
+  },
+};
 
 export const elevatedPanel: SxProps<Theme> = {
   mt: 2,
@@ -284,7 +284,8 @@ export const compactAppBarSx: SxProps<Theme> = {
   bgcolor: 'surface.card',
   backgroundImage: 'none',
   boxShadow: 'none',
-  borderBottom: '1px solid rgba(255,255,255,0.1)',
+  borderBottom: 1,
+  borderColor: 'surface.border',
 };
 
 export const compactToolbarSx: SxProps<Theme> = {
@@ -358,7 +359,7 @@ export const compactTabCloseButtonSx: SxProps<Theme> = {
   borderRadius: '50%',
   cursor: 'pointer',
   color: 'inherit',
-  '&:hover': {color: 'text.primary', bgcolor: 'rgba(255,255,255,0.1)'},
+  '&:hover': {color: 'text.primary', bgcolor: 'secondary.dark'},
 };
 
 export const winchDetailsTitleSx: SxProps<Theme> = {
@@ -431,7 +432,6 @@ export const wingPanel = (open: boolean, wingSize: number | string): SxProps<The
   boxSizing: 'border-box',
   px: 1,
   backgroundColor: 'surface.card',
-  backdropFilter: 'blur(20px)',
   border: open ? 1 : 'none',
   borderColor: 'surface.border',
   borderRadius: {xs: '0 0 16px 16px', md: '0 16px 16px 0'},
@@ -458,52 +458,46 @@ export const wingPanelButton: SxProps<Theme> = {
   justifyContent: 'center',
   flexShrink: 0,
   zIndex: 1,
-  '&:hover': {color: 'primary.constrastText', backgroundColor: 'secondary.dark',},
+  '&:hover': {color: 'text.primary', backgroundColor: 'secondary.dark'},
 };
 
-export const giantLaunchButtonSx = (isLeft: boolean): SxProps<Theme> => (theme) => {
-  const baseColor = isLeft ? theme.palette.primary.main : theme.palette.success.main;
+export const giantLaunchButtonSx = (isLeft: boolean): SxProps<Theme> => ({
+  // Shrinks on narrow phones, where the drum's name would not fit.
+  fontSize: 'clamp(16px, 11vw - 22px, 23px)',
+  fontWeight: 700,
+  whiteSpace: 'nowrap',
+  textTransform: 'none',
+  minHeight: 150,
+  px: 0.75,
+  border: 4,
+  borderColor: isLeft ? 'primary.main' : 'success.main',
+  color: isLeft ? 'primary.main' : 'success.main',
+  borderRadius: '20px',
+  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+  '&:hover': {
+    transform: 'translateY(-4px) scale(1.02)'
+  },
+  '&.Mui-disabled': {
+    borderWidth: 2,
+    borderColor: 'surface.border',
+  },
+});
 
-  return {
-    fontSize: '20px',
-    fontWeight: 700,
-    flexDirection: 'column',
-    gap: 1,
-    whiteSpace: 'nowrap',
-    textTransform: 'none',
-    backgroundColor: baseColor,
-    py: 3,
-    px: 2,
-    border: 1,
-    borderColor: 'surface.borderStrong',
-    borderRadius: '20px',
-    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-    boxShadow: `0 8px 24px ${alpha(baseColor, 0.4)}`,
-    '&:hover': {
-      boxShadow: `0 12px 32px ${alpha(baseColor, 0.6)}`,
-      transform: 'translateY(-4px) scale(1.02)'
-    },
-  };
-};
-
-
-export const burnButtonSx: SxProps<Theme> = (theme) => ({
+export const burnButtonSx: SxProps<Theme> = {
   borderRadius: '16px',
   py: 1,
   px: 2,
   border: 1,
-  borderColor: 'error.main',
-  backgroundColor: alpha(theme.palette.error.main, 0.1),
+  borderColor: 'surface.border',
+  backgroundColor: 'surface.card',
   color: 'error.main',
-  boxShadow: 'none',
   '&:hover': {
-    backgroundColor: alpha(theme.palette.error.main, 0.2),
-    borderColor: 'error.main',
-    color: 'error.main',
-    boxShadow: 'none'
-  }
-});
-
+    backgroundColor: 'secondary.main',
+  },
+  '&.Mui-disabled': {
+    backgroundColor: 'surface.card',
+  },
+};
 
 export const statusPillSx = (color: 'success' | 'error'): SxProps<Theme> => ({
   display: 'flex',
@@ -519,13 +513,13 @@ export const statusPillSx = (color: 'success' | 'error'): SxProps<Theme> => ({
   lineHeight: 1,
 });
 
-export const launchCountChipSx: SxProps<Theme> = (theme) => ({
-  backgroundColor: alpha(theme.palette.common.black, 0.2),
-  color: 'primary.contrastText',
+export const launchCountChipSx: SxProps<Theme> = {
+  backgroundColor: 'background.default',
+  color: 'text.primary',
   border: 'none',
-  px: 1.5, py: 0.5,
+  py: 0.5,
   height: 'auto',
-  fontSize: '14px',
+  fontSize: {xs: '14px', sm: '16px'},
   fontWeight: 500,
   borderRadius: '12px'
-});
+};

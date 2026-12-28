@@ -151,10 +151,10 @@ export const WinchOpsPage = ({ home, reloadHome }: WinchOpsPageProps) => {
                         color: 'text.secondary', ml: 1, mb: 0.5,
                         transition: 'all 0.2s ease',
                         '&:hover': {
-                            backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                            backgroundColor: 'secondary.dark',
                             color: 'text.primary',
                         },
-                        '&.Mui-disabled': {color: 'rgba(255,255,255,0.2)'},
+                        '&.Mui-disabled': {color: 'text.disabled'},
                         width: {xs: 32, sm: 40},
                         height: {xs: 32, sm: 40},
                     }}
