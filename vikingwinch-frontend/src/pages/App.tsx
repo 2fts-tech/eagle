@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
-import {Show, useAuth, UserButton, useUser} from '@clerk/react';
-import {Box, Typography} from '@mui/material';
+import {Show, SignOutButton, useAuth, UserButton, useUser} from '@clerk/react';
+import {Box, Button, Typography} from '@mui/material';
 import type {SxProps, Theme} from '@mui/material/styles';
 import '../App.css';
 import {WinchOpsPage} from './WinchOpsPage';
@@ -50,7 +50,10 @@ function App() {
             .catch((error: unknown) => {
                 if (isMounted) {
                     console.error('Failed to load authenticated operator:', error);
-                    setOperatorError('Your account is not mapped to an operator. Contact an administrator.');
+                    // fetch throws a TypeError when it gets no answer.
+                    setOperatorError(error instanceof Error && !(error instanceof TypeError)
+                        ? error.message
+                        : 'The server could not be reached.');
                 }
             });
         return () => {
@@ -81,8 +84,12 @@ function App() {
                 {home ? (
                     <WinchOpsPage home={home} reloadHome={reloadHome}/>
                 ) : operatorError ? (
-                    <Box sx={[appBackgroundSx, { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3 }] as SxProps<Theme>}>
+                    <Box sx={[appBackgroundSx, { minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 2, p: 3 }] as SxProps<Theme>}>
                         <Typography color="error">{operatorError}</Typography>
+                        <Typography>If logging in again does not help, contact an administrator.</Typography>
+                        <SignOutButton>
+                            <Button variant="contained">Log out</Button>
+                        </SignOutButton>
                     </Box>
                 ) : (
                     <Box sx={[appBackgroundSx, { minHeight: '100vh', position: 'relative' }] as SxProps<Theme>}>

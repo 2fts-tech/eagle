@@ -8,6 +8,7 @@ import {setApiTokenProvider} from '../core/http/fetchClient';
 
 const mockUseUser = vi.fn();
 const mockGetToken = vi.fn().mockResolvedValue(null);
+const mockSignOut = vi.fn();
 
 vi.mock('@clerk/react', () => ({
     useUser: () => mockUseUser(),
@@ -21,6 +22,7 @@ vi.mock('@clerk/react', () => ({
     },
     UserButton: () => <button data-testid="user-button">User Button</button>,
     SignInButton: ({children}: { children: React.ReactNode }) => <>{children}</>,
+    SignOutButton: ({children}: { children: React.ReactNode }) => <span onClick={mockSignOut}>{children}</span>,
 }));
 
 vi.mock('../core/http/fetchClient', () => ({setApiTokenProvider: vi.fn()}));
@@ -92,8 +94,11 @@ describe('App', () => {
         expect(screen.queryByText('Select an Operator')).not.toBeInTheDocument();
     });
 
-    it('shows an account mapping error when the authenticated user is not an operator', async () => {
-        vi.mocked(getHome).mockRejectedValue(new Error('not mapped'));
+    it.each([
+        ['the reason the API gives', new Error('More than one user is linked to this login.'), 'More than one user is linked to this login.'],
+        ['that the server did not answer', new TypeError('Failed to fetch'), 'The server could not be reached.'],
+    ])('shows %s, and can log out, when the operator cannot be loaded', async (_, error, shown) => {
+        vi.mocked(getHome).mockRejectedValue(error);
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         mockUseUser.mockReturnValue({
             isLoaded: true,
@@ -102,8 +107,10 @@ describe('App', () => {
         });
 
         render(<App/>);
-        expect(await screen.findByText(/not mapped to an operator/i)).toBeInTheDocument();
+        expect(await screen.findByText(shown)).toBeInTheDocument();
         expect(screen.queryByTestId('winch-ops-page')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Log out'}));
+        expect(mockSignOut).toHaveBeenCalledOnce();
         consoleSpy.mockRestore();
     });
 
