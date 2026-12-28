@@ -46,6 +46,19 @@ async def test_a_run_returns_the_result_and_saves_the_writes(db):
 
 
 @pytest.mark.asyncio
+async def test_it_uses_the_database_named_in_the_settings(db, monkeypatch):
+    monkeypatch.setattr("database.firestore.DATABASE", "pr-1")
+
+    async def fn(counter):
+        counter.set(1)
+
+    await TransactionRunner(Counter).run(fn)
+
+    assert await saved(AsyncClient(project="demo-tests", database="pr-1")) == {"n": 1}
+    assert await saved(db) is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("error", [Forbidden("no"), ZeroDivisionError("bug"), google.PermissionDenied("no")])
 async def test_an_error_comes_out_unchanged_and_nothing_is_saved(error, db):
     async def fn(counter):
