@@ -265,15 +265,19 @@ describe('WinchTab', () => {
         expect(screen.getByText('Must be greater than DI hours 50')).toBeInTheDocument();
         fireEvent.change(hours, {target: {value: '56.5'}});
         vi.mocked(postFinish).mockResolvedValue(makeToday({
-            stage: 'finished', finish_hours: 56.5, launches: {left: [makeLaunch('1')], right: []},
+            stage: 'finished',
+            finish_hours: 56.5,
+            launches: {left: [makeLaunch('16'), makeLaunch('burn', {number: null, is_burn: true})], right: []},
         }));
 
         await act(async () => { fireEvent.click(screen.getAllByRole('button', {name: 'Finish Day', hidden: true})[1]); });
 
         expect(postFinish).toHaveBeenCalledExactlyOnceWith(1, 56.5);
         expectScreen('finished');
-        expect(screen.getByText('56.5')).toBeInTheDocument();
-        expect(screen.getByText('Left Drum Total').nextSibling).toHaveTextContent('1');
+        expect(screen.getByText('Total Engine Hours').nextSibling).toHaveTextContent('56.5');
+        // 15 and 8 were brought forward. The burn does not count.
+        expect(screen.getByText('Total Launches').nextSibling).toHaveTextContent('24');
+        expect(screen.getByText('Left / Right').nextSibling).toHaveTextContent('16 / 8');
     });
 
     it('exports the day on the screen, even when the phone has reached the next one', async () => {

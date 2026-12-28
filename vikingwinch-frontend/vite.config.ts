@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  envPrefix: ['VITE_', 'NEXT_PUBLIC_', 'CLERK_'],
+  envPrefix: ['VITE_', 'NEXT_PUBLIC_', 'CLERK_PUBLISHABLE_KEY'],
   assetsInclude: ['**/*.xltx'],
   test: {
     environment: 'jsdom',

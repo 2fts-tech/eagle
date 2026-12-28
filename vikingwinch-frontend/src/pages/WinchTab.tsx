@@ -79,8 +79,8 @@ const StageScreen = ({today}: { today: Today }) => {
                 <SkylogValues
                     winchId={winchId}
                     squadron={squadronId}
-                    leftLaunches={derived.leftLaunches}
-                    rightLaunches={derived.rightLaunches}
+                    leftTotal={(today.brought_forward.left ?? 0) + derived.leftLaunches}
+                    rightTotal={(today.brought_forward.right ?? 0) + derived.rightLaunches}
                     finishHours={today.finish_hours}
                     onExportLog={() => exportLog(winchId, today.day)}
                 />
