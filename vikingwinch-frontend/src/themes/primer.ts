@@ -1,0 +1,20 @@
+/** GitHub's light theme, from light.css in https://github.com/primer/primitives. Colours are only written here and in catppuccin.ts. */
+export const primerLight = {
+    bgDefault: '#ffffff',
+    bgMuted: '#f6f8fa',
+    bgHover: '#eff2f5',
+    bgSuccessMuted: '#dafbe1',
+    bgDangerMuted: '#ffebe9',
+    border: '#d1d9e0',
+    borderEmphasis: '#818b98',
+    fgDefault: '#1f2328',
+    fgMuted: '#59636e',
+    fgDisabled: '#818b98',
+    accent: '#0969da',
+    accentStrong: '#0550ae',
+    success: '#1a7f37',
+    danger: '#d1242f',
+    attention: '#9a6700',
+    severe: '#bc4c00',
+    done: '#8250df',
+} as const;

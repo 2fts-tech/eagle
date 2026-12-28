@@ -1,11 +1,14 @@
-import type {SxProps, Theme} from '@mui/material/styles';
-import {alpha} from '@mui/material/styles';
+import {alpha, type SxProps, type Theme} from '@mui/material/styles';
 import {mocha} from './catppuccin';
+import {primerLight} from './primer';
 
+/** The page background, lightest at the given point. */
+export const pageGradient = (centre: string) => ({palette}: Theme) =>
+  `radial-gradient(circle at ${centre}, ${palette.background.paper}, ${palette.mode === 'light' ? primerLight.bgHover : mocha.crust})`;
 
 export const appBackgroundSx: SxProps<Theme> = {
   flexGrow: 1,
-  background: `radial-gradient(circle at top right, ${mocha.base}, ${mocha.crust})`,
+  background: pageGradient('top right'),
   backgroundAttachment: 'fixed',
   display: 'flex',
   alignItems: 'flex-start',
@@ -25,7 +28,8 @@ export const glassPanelSx: SxProps<Theme> = {
   color: 'text.primary',
   border: 1,
   borderColor: 'surface.border',
-  boxShadow: `0 8px 32px ${alpha(mocha.crust, 0.6)}`,
+  boxShadow: ({palette}) =>
+    `0 8px 32px ${palette.mode === 'light' ? alpha(primerLight.fgDefault, 0.12) : alpha(mocha.crust, 0.6)}`,
   width: '100%',
   position: 'relative'
 };
@@ -44,8 +48,8 @@ export const errorBannerSx: SxProps<Theme> = {
   mb: 2,
   borderRadius: 2,
   width: '100%',
-  backgroundColor: (theme) => alpha(theme.palette.error.main, 0.1),
-  color: 'error.main', // or error.light depending on theme setup
+  backgroundColor: 'error.dark',
+  color: 'error.main',
 };
 
 export const getTabButtonStyles = (isActive: boolean): SxProps<Theme> => ({

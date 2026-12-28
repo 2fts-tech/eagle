@@ -2,7 +2,7 @@ import React from 'react';
 import {Box, Button, Container, Paper, Typography} from '@mui/material';
 import {alpha} from '@mui/material/styles';
 import {SignInButton} from '@clerk/react';
-import {mocha} from '../themes/catppuccin';
+import {pageGradient} from '../themes/styles';
 import winchLogo from '../assets/SkylaunchWinchPixel.png';
 
 export const LoginPage: React.FC = () => {
@@ -13,7 +13,7 @@ export const LoginPage: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: `radial-gradient(circle at 50% -20%, ${mocha.base}, ${mocha.crust})`,
+                background: pageGradient('50% -20%'),
                 position: 'relative',
                 overflow: 'hidden'
             }}
@@ -27,8 +27,8 @@ export const LoginPage: React.FC = () => {
                     width: '40vw',
                     height: '40vw',
                     borderRadius: '50%',
-                    border: `2px solid ${alpha(mocha.blue, 0.1)}`,
-                    boxShadow: `0 0 100px ${alpha(mocha.blue, 0.05)}`,
+                    border: ({palette}) => `2px solid ${alpha(palette.primary.main, 0.1)}`,
+                    boxShadow: ({palette}) => `0 0 100px ${alpha(palette.primary.main, 0.05)}`,
                 }}
             />
             {/* Background Graphic - Right Drum (Success Green) */}
@@ -40,8 +40,8 @@ export const LoginPage: React.FC = () => {
                     width: '60vw',
                     height: '60vw',
                     borderRadius: '50%',
-                    border: `2px solid ${alpha(mocha.green, 0.1)}`,
-                    boxShadow: `0 0 100px ${alpha(mocha.green, 0.05)}`,
+                    border: ({palette}) => `2px solid ${alpha(palette.success.main, 0.1)}`,
+                    boxShadow: ({palette}) => `0 0 100px ${alpha(palette.success.main, 0.05)}`,
                 }}
             />
 

@@ -2,10 +2,8 @@ import {useCallback, useEffect, useState} from 'react';
 import {Show, SignOutButton, useAuth, UserButton, useUser} from '@clerk/react';
 import {Box, Button, Typography} from '@mui/material';
 import type {SxProps, Theme} from '@mui/material/styles';
-import '../App.css';
 import {WinchOpsPage} from './WinchOpsPage';
 import {LoginPage} from './LoginPage';
-import {mocha} from '../themes/catppuccin';
 import {appBackgroundSx} from '../themes/styles';
 import {setApiTokenProvider} from '../core/http/fetchClient';
 import {getHome} from '../core/http/homeClient';
@@ -68,7 +66,6 @@ function App() {
     if (!isLoaded) {
         return (
             <div style={{
-                color: mocha.text,
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
