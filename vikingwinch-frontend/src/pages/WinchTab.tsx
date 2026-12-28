@@ -126,7 +126,8 @@ const LoadedDay = () => {
 const ActionError = () => {
     const {actionError, clearActionError} = useDayOps();
     return actionError && (
-        <Snackbar open>
+        // Behind an open pop-up, which shows its own errors. Any other error is still here when it closes.
+        <Snackbar open sx={{zIndex: ({zIndex}) => zIndex.modal - 1}}>
             <Alert severity="error" variant="filled" onClose={clearActionError}>{actionError}</Alert>
         </Snackbar>
     );

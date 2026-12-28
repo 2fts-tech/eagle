@@ -45,10 +45,7 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, onRefused, 
     };
 
     return (
-        <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" sx={{mb: 1}}>
-                Launch remarks
-            </Typography>
+        <>
             {localError && (
                 <Alert severity="error" sx={{ mb: 2 }}>
                     {localError}
@@ -84,6 +81,6 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, onRefused, 
                     {isSubmitting ? 'Submitting...' : 'Submit Remark'}
                 </Button>
             </Box>
-        </Box>
+        </>
     );
 };
