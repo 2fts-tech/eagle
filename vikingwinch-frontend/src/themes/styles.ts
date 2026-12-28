@@ -1,11 +1,12 @@
 import type {SxProps, Theme} from '@mui/material/styles';
 import {alpha} from '@mui/material/styles';
+import {mocha} from './catppuccin';
 import {appTheme} from './theme';
 
 
 export const appBackgroundSx: SxProps<Theme> = {
   flexGrow: 1,
-  background: 'radial-gradient(circle at top right, #1e1b4b, #0f172a)', // Consider moving these to theme palette eventually
+  background: `radial-gradient(circle at top right, ${mocha.base}, ${mocha.crust})`,
   backgroundAttachment: 'fixed',
   display: 'flex',
   alignItems: 'flex-start',
@@ -25,7 +26,7 @@ export const glassPanelSx: SxProps<Theme> = {
   color: 'text.primary',
   border: 1,
   borderColor: 'surface.border',
-  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+  boxShadow: `0 8px 32px ${alpha(mocha.crust, 0.6)}`,
   width: '100%',
   position: 'relative'
 };
@@ -69,7 +70,7 @@ export const getTabButtonStyles = (isActive: boolean): SxProps<Theme> => ({
   transition: 'all 0.2s ease',
   '&:hover': {
     backgroundColor: isActive ? 'primary.dark' : 'secondary.dark',
-    color: 'primary.contrastText',
+    color: isActive ? 'primary.contrastText' : 'text.primary',
     borderColor: isActive ? 'primary.main' : 'surface.border',
   },
 });
@@ -134,7 +135,8 @@ export const toggleContainerSx: SxProps<Theme> = {
   p: '4px',
   borderRadius: '14px',
   backgroundColor: 'background.default',
-  border: '1px solid rgba(255,255,255,0.08)',
+  border: 1,
+  borderColor: 'surface.border',
 };
 
 export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxProps<Theme> => ({
@@ -145,7 +147,7 @@ export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxPro
   width: 'calc(50% - 4px)',
   borderRadius: '10px',
   backgroundColor: 'primary.main',
-  boxShadow: '0 4px 12px rgba(41,112,255,0.35)',
+  boxShadow: `0 4px 12px ${alpha(mocha.blue, 0.35)}`,
   transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
   transform: isSecondOptionActive ? 'translateX(100%)' : 'translateX(0)',
   zIndex: 0,
@@ -171,7 +173,7 @@ export const slidingPillSx: SxProps<Theme> = {
     },
     '&.Mui-selected': {
       backgroundColor: 'transparent',
-      color: 'text.primary',
+      color: 'primary.contrastText',
       '&:hover': {
         backgroundColor: 'transparent',
       },
@@ -195,7 +197,7 @@ export const darkBlueButton: SxProps<Theme> = {
   mt: 1,
   '&:hover': {
     backgroundColor: 'primary.main',
-    color: 'primary.contrastText', // automatically uses white/black based on primary color
+    color: 'primary.contrastText',
     transform: 'scale(1.02)',
     boxShadow: (theme) => `0 8px 24px ${alpha(theme.palette.primary.main, 0.5)}`,
     borderColor: 'transparent'
@@ -203,7 +205,7 @@ export const darkBlueButton: SxProps<Theme> = {
   '&:disabled': {
     opacity: 0.5,
     color: 'text.disabled',
-    borderColor: 'surface.border', // or alpha('#fff', 0.1) if surface.border isn't defined
+    borderColor: 'surface.border',
   }
 };
 
@@ -282,7 +284,8 @@ export const compactAppBarSx: SxProps<Theme> = {
   bgcolor: 'surface.card',
   backgroundImage: 'none',
   boxShadow: 'none',
-  borderBottom: '1px solid rgba(255,255,255,0.1)',
+  borderBottom: 1,
+  borderColor: 'surface.border',
 };
 
 export const compactToolbarSx: SxProps<Theme> = {
@@ -356,7 +359,7 @@ export const compactTabCloseButtonSx: SxProps<Theme> = {
   borderRadius: '50%',
   cursor: 'pointer',
   color: 'inherit',
-  '&:hover': {color: 'text.primary', bgcolor: 'rgba(255,255,255,0.1)'},
+  '&:hover': {color: 'text.primary', bgcolor: 'secondary.dark'},
 };
 
 export const winchDetailsTitleSx: SxProps<Theme> = {
@@ -455,7 +458,7 @@ export const wingPanelButton: SxProps<Theme> = {
   justifyContent: 'center',
   flexShrink: 0,
   zIndex: 1,
-  '&:hover': {color: 'primary.constrastText', backgroundColor: 'secondary.dark',},
+  '&:hover': {color: 'text.primary', backgroundColor: 'secondary.dark'},
 };
 
 export const giantLaunchButtonSx = (isLeft: boolean): SxProps<Theme> => (theme) => {
@@ -480,6 +483,7 @@ export const giantLaunchButtonSx = (isLeft: boolean): SxProps<Theme> => (theme) 
       boxShadow: `0 12px 32px ${alpha(baseColor, 0.6)}`,
       transform: 'translateY(-4px) scale(1.02)'
     },
+    '&.Mui-disabled .MuiChip-root': {color: 'text.primary'},
   };
 };
 

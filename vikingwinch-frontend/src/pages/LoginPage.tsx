@@ -1,6 +1,8 @@
 import React from 'react';
 import {Box, Button, Container, Paper, Typography} from '@mui/material';
+import {alpha} from '@mui/material/styles';
 import {SignInButton} from '@clerk/react';
+import {mocha} from '../themes/catppuccin';
 import winchLogo from '../assets/SkylaunchWinchPixel.png';
 
 export const LoginPage: React.FC = () => {
@@ -11,7 +13,7 @@ export const LoginPage: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: 'radial-gradient(circle at 50% -20%, #1e293b, #0f172a)',
+                background: `radial-gradient(circle at 50% -20%, ${mocha.base}, ${mocha.crust})`,
                 position: 'relative',
                 overflow: 'hidden'
             }}
@@ -25,8 +27,8 @@ export const LoginPage: React.FC = () => {
                     width: '40vw',
                     height: '40vw',
                     borderRadius: '50%',
-                    border: '2px solid rgba(59, 130, 246, 0.1)',
-                    boxShadow: '0 0 100px rgba(59, 130, 246, 0.05)',
+                    border: `2px solid ${alpha(mocha.blue, 0.1)}`,
+                    boxShadow: `0 0 100px ${alpha(mocha.blue, 0.05)}`,
                 }}
             />
             {/* Background Graphic - Right Drum (Success Green) */}
@@ -38,8 +40,8 @@ export const LoginPage: React.FC = () => {
                     width: '60vw',
                     height: '60vw',
                     borderRadius: '50%',
-                    border: '2px solid rgba(16, 185, 129, 0.1)',
-                    boxShadow: '0 0 100px rgba(16, 185, 129, 0.05)',
+                    border: `2px solid ${alpha(mocha.green, 0.1)}`,
+                    boxShadow: `0 0 100px ${alpha(mocha.green, 0.05)}`,
                 }}
             />
 
@@ -52,8 +54,9 @@ export const LoginPage: React.FC = () => {
                         flexDirection: 'column',
                         alignItems: 'center',
                         borderRadius: '24px',
-                        background: 'rgba(30, 41, 59, 0.8)',
-                        border: '1px solid rgba(255,255,255,0.05)'
+                        backgroundColor: 'surface.card',
+                        border: 1,
+                        borderColor: 'surface.border',
                     }}
                 >
                     {/* Winch Logo Graphic */}
@@ -70,7 +73,7 @@ export const LoginPage: React.FC = () => {
                     />
 
                     <Typography variant="h3" component="h1" gutterBottom
-                                sx={{fontFamily: '"Outfit", sans-serif', fontWeight: 700, color: '#fff'}}>
+                                sx={{fontFamily: '"Outfit", sans-serif', fontWeight: 700, color: 'text.primary'}}>
                         Winch Log Keeper
                     </Typography>
 
@@ -90,13 +93,13 @@ export const LoginPage: React.FC = () => {
                                     fontSize: '1.1rem',
                                     fontWeight: 600,
                                     borderRadius: '12px',
-                                    background: 'linear-gradient(to right, #3b82f6, #2563eb)',
-                                    boxShadow: '0 4px 20px rgba(59, 130, 246, 0.4)',
+                                    background: `linear-gradient(to right, ${mocha.sapphire}, ${mocha.blue})`,
+                                    boxShadow: `0 4px 20px ${alpha(mocha.blue, 0.4)}`,
                                     transition: 'all 0.2s',
                                     '&:hover': {
                                         transform: 'translateY(-2px)',
-                                        boxShadow: '0 6px 24px rgba(59, 130, 246, 0.6)',
-                                        background: 'linear-gradient(to right, #60a5fa, #3b82f6)',
+                                        boxShadow: `0 6px 24px ${alpha(mocha.blue, 0.6)}`,
+                                        background: `linear-gradient(to right, ${mocha.sky}, ${mocha.sapphire})`,
                                     }
                                 }}
                             >

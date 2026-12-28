@@ -1,7 +1,8 @@
 import {Box, Button, CircularProgress, Typography} from '@mui/material';
 import type {HomeWinch, WinchStatus} from '../../../core/types';
 import {darkBlueButton, glassPanelSx, singleLineCenterTitleSx} from '../../../themes/styles.ts';
-import type {SxProps, Theme} from '@mui/material/styles';
+import {alpha, type SxProps, type Theme} from '@mui/material/styles';
+import {mocha} from '../../../themes/catppuccin';
 
 export type WinchLoadState = 'ready' | 'loading' | 'failed';
 
@@ -25,18 +26,18 @@ export const WinchSelectPanel = ({ winches, loadState, openWinchIds, onSelectWin
     const statusButtonSx = (status: WinchStatus): SxProps<Theme> => {
         if (status === 'day_finished') {
             return {
-                backgroundColor: '#7C3AED',
-                borderColor: '#7C3AED',
-                color: '#ffffff',
-                '&:hover': {backgroundColor: '#6D28D9', borderColor: '#6D28D9'},
+                backgroundColor: mocha.mauve,
+                borderColor: mocha.mauve,
+                color: mocha.crust,
+                '&:hover': {backgroundColor: mocha.lavender, borderColor: mocha.lavender},
             };
         }
         if (status === 'di_complete' || status === 'in_use') {
             return {
-                backgroundColor: '#D9770614',
-                borderColor: '#D97706',
-                color: '#ffffff',
-                '&:hover': {backgroundColor: '#D97706', borderColor: '#D97706'},
+                backgroundColor: alpha(mocha.peach, 0.08),
+                borderColor: mocha.peach,
+                color: mocha.text,
+                '&:hover': {backgroundColor: mocha.peach, borderColor: mocha.peach},
             };
         }
         return {};

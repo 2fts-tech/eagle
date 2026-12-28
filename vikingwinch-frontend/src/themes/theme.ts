@@ -1,4 +1,5 @@
-import {createTheme} from '@mui/material/styles';
+import {alpha, createTheme} from '@mui/material/styles';
+import {mocha} from './catppuccin';
 
 declare module '@mui/material/styles' {
     interface Palette {
@@ -20,45 +21,83 @@ declare module '@mui/material/styles' {
     }
 }
 
+/** Clerk draws its own sign-in window and account menu, so it needs the colours separately. */
+export const clerkAppearance = {
+    variables: {
+        colorPrimary: mocha.blue,
+        colorPrimaryForeground: mocha.crust,
+        colorDanger: mocha.red,
+        colorSuccess: mocha.green,
+        colorWarning: mocha.yellow,
+        colorNeutral: mocha.text,
+        colorForeground: mocha.text,
+        colorMuted: mocha.mantle,
+        colorMutedForeground: mocha.subtext0,
+        colorBackground: mocha.base,
+        colorInput: mocha.mantle,
+        colorInputForeground: mocha.text,
+        colorModalBackdrop: mocha.crust,
+    },
+};
+
 export const appTheme = createTheme({
     palette: {
         mode: 'dark',
         primary: {
-            main: '#3478f3',
-            light: '#5f93f6',
-            dark: '#2860c9',
-            contrastText: '#ffffff',
+            main: mocha.blue,
+            light: mocha.lavender,
+            dark: mocha.sapphire,
+            contrastText: mocha.crust,
         },
         secondary: {
-            main: '#ffffff08',
-            light: '#8896a8',
-            dark: '#334155cc',
-            contrastText: '#ffffff',
+            main: mocha.surface0,
+            light: mocha.overlay2,
+            dark: mocha.surface1,
+            contrastText: mocha.text,
         },
         success: {
-            main: '#4caf50',
-            light: '#3fc79a',
-            dark: '#4caf5033',
-            contrastText: '#ffffff',
+            main: mocha.green,
+            light: mocha.teal,
+            dark: alpha(mocha.green, 0.2),
+            contrastText: mocha.crust,
+        },
+        warning: {
+            main: mocha.yellow,
+            contrastText: mocha.crust,
+        },
+        info: {
+            main: mocha.sky,
+            contrastText: mocha.crust,
         },
         error: {
-            main: '#ef4444',
-            light: '#ef444414',
-            dark: '#ef444433',
+            main: mocha.red,
+            light: mocha.maroon,
+            dark: alpha(mocha.red, 0.2),
+            contrastText: mocha.crust,
         },
         background: {
-            default: '#0f172a',
-            paper: '#1b243a',
+            default: mocha.mantle,
+            paper: mocha.base,
         },
         surface: {
-            card: '#1b243a',
-            cardLight: '#232f48', // <-- The slightly lighter color for nested panels
-            border: '#313a4c',
-            borderStrong: 'rgba(255, 255, 255, 0.15)',
+            card: mocha.base,
+            cardLight: mocha.surface0, // <-- The slightly lighter color for nested panels
+            border: mocha.surface1,
+            borderStrong: mocha.surface2,
         },
         text: {
-            primary: '#ffffff',
-            secondary: '#94a3b8',
+            primary: mocha.text,
+            secondary: mocha.subtext0,
+            disabled: mocha.overlay0,
+        },
+        divider: mocha.surface0,
+        action: {
+            active: mocha.text,
+            hover: alpha(mocha.text, 0.08),
+            selected: alpha(mocha.text, 0.16),
+            disabled: mocha.overlay0,
+            disabledBackground: mocha.surface0,
+            focus: alpha(mocha.text, 0.12),
         },
     },
     typography: {
@@ -79,7 +118,7 @@ export const appTheme = createTheme({
         h4: {
             fontSize: '16px',
             fontWeight: 500,
-            color: '#8b9bb4',
+            color: mocha.subtext0,
             textAlign: 'center',
         },
         h6: {
@@ -87,7 +126,7 @@ export const appTheme = createTheme({
             fontWeight: 700,
             fontFamily: 'var(--mono), Consolas, monospace',
             fontVariantNumeric: 'slashed-zero',
-            color: 'white',
+            color: mocha.text,
             lineHeight: 1
         },
         subtitle1: {
@@ -97,7 +136,7 @@ export const appTheme = createTheme({
         subtitle2: {
             fontSize: '18px',
             fontWeight: 500,
-            color: '#8b9bb4',
+            color: mocha.subtext0,
         },
 
 
@@ -116,8 +155,21 @@ export const appTheme = createTheme({
                 root: {
                     textTransform: 'none',
                     '&:hover': {
-                        backgroundColor: '#ffffff14',
+                        backgroundColor: mocha.surface0,
                     },
+                },
+            },
+        },
+        MuiAlert: {
+            styleOverrides: {
+                standard: ({ownerState, theme}) => ({
+                    backgroundColor: mocha.mantle,
+                    color: theme.palette[ownerState.severity ?? 'success'].main,
+                }),
+                // MUI fills it with the dark shade, which is see-through here.
+                filled: ({ownerState, theme}) => {
+                    const {main, contrastText} = theme.palette[ownerState.severity ?? 'success'];
+                    return {backgroundColor: main, color: contrastText};
                 },
             },
         },
