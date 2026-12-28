@@ -13,3 +13,7 @@ __pycache__/
 /node_modules/*
 .coverage
 /backend/database/real_seed.*
+# Terraform's downloads and records. Records can hold private values.
+.terraform/
+*.tfstate*
+*.tfplan
