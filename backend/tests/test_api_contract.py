@@ -84,6 +84,12 @@ async def record_launch(**overrides) -> httpx.Response:
     return await call("POST", "/winches/1/launches", json={"drum": "left", "is_burn": False, "driver_sn": "OP-A", **overrides})
 
 
+async def save_user(db, service_no: str, name: str) -> None:
+    await db.document("users", service_no).set({
+        "auth_subject": f"user_{service_no}", "name": name, "squadron_id": SQN_A,
+    })
+
+
 async def count_users(db) -> int:
     return len([user async for user in db.collection("users").stream()])
 
@@ -143,6 +149,25 @@ async def test_home_shows_the_operator_and_how_far_each_of_their_winches_has_got
     ]})
 
 
+# --- People ---
+
+
+@pytest.mark.asyncio
+async def test_looking_up_a_number_gives_only_the_persons_initials(world):
+    await save_user(world, "CDT-3042", "emily jane Clack")
+
+    response = await call("GET", "/people/CDT-3042")
+
+    assert (response.status_code, response.json()) == (200, {"initials": "E.J.C."})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("service_no", ["GHOST", "OP-B", "op-a2", "OP%2FA2", "__x__"])
+async def test_a_number_from_another_squadron_is_refused_like_an_unknown_one(service_no, world):
+    assert_refused(await call("GET", f"/people/{service_no}"), 404,
+                   "No one in your squadron has that number. Check it.")
+
+
 # --- A winch's day ---
 
 ANN, AMY = ({"service_no": sn, "name": f"Operator {sn}"} for sn in ("OP-A", "OP-A2"))
@@ -173,7 +198,7 @@ async def test_today_has_everything_a_winch_tab_shows(world):
         "inspection_hours": 316.0,
         "finish_hours": None,
         "cable_check_signed": True,
-        "signed_on": {"operator": ANN, "trainee": AMY},
+        "signed_on": {"operator": ANN, "trainee_sn": "OP-A2"},
         "launches": {
             "left": [
                 {"id": "2", "number": 3157, "is_burn": False, "launched_at": f"{today}T09:15:00Z",
@@ -258,7 +283,7 @@ async def test_each_step_moves_the_day_on(world):
         "launches": {"left": [], "right": []},
     }
     assert inspected.json() == before
-    after_sign_on = {**before, "stage": "launch", "signed_on": {"operator": ANN, "trainee": AMY}}
+    after_sign_on = {**before, "stage": "launch", "signed_on": {"operator": ANN, "trainee_sn": "OP-A2"}}
     assert signed_on.json() == after_sign_on
     assert checked.json() == {**after_sign_on, "cable_check_signed": True}
     assert finished.json() == {**after_sign_on, "cable_check_signed": True, "stage": "finished", "finish_hours": 320.5}
@@ -362,6 +387,21 @@ async def test_launch_under_a_trainee_from_another_squadron_is_refused(world):
 
     assert_refused(await record_launch(driver_sn="OP-B"), 403, "Operator is outside your authorized squadron")
     assert await count_launches(world) == 0
+
+
+@pytest.mark.asyncio
+async def test_changing_the_trainee_leaves_earlier_launches_under_the_old_one(world):
+    await save_user(world, "OP-A3", "Sam Patel")
+    await open_today(world)
+    await take("sign-on", {"trainee_sn": "OP-A2"})
+    await record_launch(driver_sn="OP-A2")
+
+    today = (await take("sign-on", {"trainee_sn": "OP-A3"})).json()
+
+    assert today["signed_on"] == {"operator": ANN, "trainee_sn": "OP-A3"}
+    assert [launch["driver_sn"] for launch in today["launches"]["left"]] == ["OP-A2"]
+    assert_refused(await record_launch(driver_sn="OP-A2"), 403, "Operator does not match the authenticated user")
+    assert (await record_launch(driver_sn="OP-A3")).status_code == 201
 
 
 @pytest.mark.asyncio
@@ -834,6 +874,7 @@ def test_the_api_has_only_these_endpoints():
 
     assert endpoints == {
         "GET /home",
+        "GET /people/{service_no:path}",
         "GET /winches/{winch_id}/today",
         "GET /winches/{winch_id}/export",
         "POST /winches/{winch_id}/inspection",

@@ -35,7 +35,7 @@ Google's library only in the repositories, `database/firestore.py` and tests.
 ## Which services use which repositories
 
 A service may use any domain's repository. All of them except `UserService`,
-which only signs people in, also check permissions through
+which signs people in and looks up initials, also check permissions through
 `AuthorizationService`. `DayLogService` uses `WinchService` too, to reply with
 the day after each step.
 
@@ -78,6 +78,7 @@ the reads for that reply are left out too.
 | Endpoint | Service method | Repositories |
 |---|---|---|
 | `GET /home` | `HomeService.get` | `winches`, `days` |
+| `GET /people/{service_no}` | `UserService.initials` | `users` |
 | `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users` |
 | `GET /winches/{winch_id}/export` | `WinchService.export` | `days`, `users` |
 | `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `days`, `winches` |

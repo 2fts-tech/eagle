@@ -99,7 +99,7 @@ class WinchService:
         day = await repos.days.get(winch_id, today)
         progress = DayProgress(day)
         sign_on = progress.sign_on
-        person = await _find_people(repos, winch, [sign_on.service_no, sign_on.trainee] if sign_on else [])
+        person = await _find_people(repos, winch, [sign_on.service_no] if sign_on else [])
 
         def on_drum(drum: Drum) -> list[LaunchView]:
             return [LaunchView.of(launch) for launch in day.launches if launch.drum == drum] if day else []
@@ -112,6 +112,6 @@ class WinchService:
             inspection_hours=progress.inspection and progress.inspection.hours,
             finish_hours=progress.finish and progress.finish.hours,
             cable_check_signed=progress.cable_check is not None,
-            signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee=person(sign_on.trainee)),
+            signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee_sn=sign_on.trainee),
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
         )

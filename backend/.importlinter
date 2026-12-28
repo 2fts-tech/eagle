@@ -38,6 +38,7 @@ allowed_imports =
     domain.home.router -> domain.home.service
     domain.launch.router -> domain.launch.service
     domain.reset.router -> domain.reset.service
+    domain.user.router -> domain.user.service
     domain.winch.router -> domain.winch.service
 
 [importlinter:contract:services]

@@ -1,3 +1,5 @@
+from pydantic import BaseModel
+
 from core.schemas import ORMModel
 
 class UserRead(ORMModel):
@@ -11,3 +13,9 @@ class Person(ORMModel):
 
     service_no: str
     name: str
+
+
+class Initials(BaseModel):
+    """Enough to notice a service number that belongs to someone else, without giving their name."""
+
+    initials: str
