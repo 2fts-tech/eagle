@@ -17,22 +17,28 @@ if ! docker compose up -d --wait --remove-orphans firestore; then
 fi
 
 cd backend || exit 1
+echo "Installing the backend's packages..."
+python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt || exit 1
+
 echo "Loading squadrons, winches and sample users..."
 # The real ones go first, because a winch that is already saved is left alone.
 if [ -f database/real_seed.json ]; then
-    uv run python seed.py database/real_seed.json || exit 1
+    .venv/bin/python seed.py database/real_seed.json || exit 1
 fi
-uv run python seed.py database/seed.json || exit 1
+.venv/bin/python seed.py database/seed.json || exit 1
 
 echo "Starting Backend API in the background..."
-uv run uvicorn main:app &
+.venv/bin/python -m uvicorn main:app &
 BACKEND_PID=$!
 # Stop the API when this script exits (including Ctrl+C), so it does not keep
 # holding port 8000. This must be set before the foreground Vite server starts.
 trap 'kill $BACKEND_PID 2>/dev/null' EXIT
 cd ..
 
+cd vikingwinch-frontend || exit 1
+echo "Installing the frontend's packages..."
+npm install || exit 1
+
 echo "Backend ready at http://localhost:8000/docs"
 echo "Starting Vite dev server (foreground)..."
-cd vikingwinch-frontend || exit 1
 npm run dev
