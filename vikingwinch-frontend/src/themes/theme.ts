@@ -148,6 +148,22 @@ export const appTheme = createTheme({
                     textTransform: 'none',
                     borderRadius: '12px',
                 },
+                // Outlined, not filled: Mocha's colours are pale, so a filled button is glaring and needs black text.
+                contained: ({ownerState, theme}) => {
+                    const color = ownerState.color ?? 'primary';
+                    const accent = color === 'inherit' ? theme.palette.text.primary : theme.palette[color].main;
+                    return {
+                        backgroundColor: theme.palette.secondary.main,
+                        color: accent,
+                        border: `2px solid ${accent}`,
+                        boxShadow: 'none',
+                        '&:hover, &:active, &.Mui-focusVisible': {
+                            backgroundColor: theme.palette.background.default,
+                            boxShadow: 'none',
+                        },
+                        '&.Mui-disabled': {borderColor: theme.palette.surface.border},
+                    };
+                },
             },
         },
         MuiToggleButton: {
@@ -166,10 +182,15 @@ export const appTheme = createTheme({
                     backgroundColor: mocha.mantle,
                     color: theme.palette[ownerState.severity ?? 'success'].main,
                 }),
-                // MUI fills it with the dark shade, which is see-through here.
+                // Solid, as it is shown on top of the screen.
                 filled: ({ownerState, theme}) => {
-                    const {main, contrastText} = theme.palette[ownerState.severity ?? 'success'];
-                    return {backgroundColor: main, color: contrastText};
+                    const {main} = theme.palette[ownerState.severity ?? 'success'];
+                    return {
+                        backgroundColor: theme.palette.secondary.main,
+                        border: `2px solid ${main}`,
+                        color: theme.palette.text.primary,
+                        '& .MuiAlert-icon': {color: main},
+                    };
                 },
             },
         },

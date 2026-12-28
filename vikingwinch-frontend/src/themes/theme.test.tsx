@@ -1,5 +1,5 @@
-import {Alert} from '@mui/material';
-import {getContrastRatio, ThemeProvider} from '@mui/material/styles';
+import {Alert, Button} from '@mui/material';
+import {getContrastRatio, getLuminance, hexToRgb, ThemeProvider} from '@mui/material/styles';
 import {render, screen} from '@testing-library/react';
 import {describe, expect, it} from 'vitest';
 import {DrumControl} from '../features/launch-ops/components/DrumControl';
@@ -68,18 +68,52 @@ describe('Theme contrast', () => {
         expect(getContrastRatio(color, backgroundColor)).toBeGreaterThanOrEqual(READABLE);
     });
 
-    it.each([[true, 'surface.card'], [false, 'success.main']])('the launch count can be read when used is %s', (isUsed, background) => {
+    it.each(['primary', 'success', 'error'] as const)('a main button in %s has coloured text on a dark background', (color) => {
+        render(<ThemeProvider theme={appTheme}><Button variant="contained" color={color}>Go</Button></ThemeProvider>);
+
+        const style = getComputedStyle(screen.getByRole('button'));
+        expect(style.color).toBe(hexToRgb(colour(`${color}.main`)));
+        expect(getLuminance(style.backgroundColor)).toBeLessThan(0.1);
+        expect(getContrastRatio(style.color, style.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
+    });
+});
+
+describe('Drum buttons', () => {
+    const renderDrum = (drumType: 'left' | 'right', isUsed = false) => {
         const nothing = () => undefined;
         render(
             <ThemeProvider theme={appTheme}>
                 <DrumControl
-                    drumType="right" launches={6} isLoading={false} isUsed={isUsed} isResetting={false} currentAnim="none"
+                    drumType={drumType} launches={6} isLoading={false} isUsed={isUsed} isResetting={false} currentAnim="none"
                     onLaunch={nothing} onBurn={nothing} onUndo={nothing}
                 />
             </ThemeProvider>
         );
+        return (name: RegExp) => getComputedStyle(screen.getByRole('button', {name}));
+    };
 
-        const count = screen.getByText('6 launches').parentElement!;
-        expect(getContrastRatio(getComputedStyle(count).color, colour(background))).toBeGreaterThanOrEqual(READABLE);
+    it.each([['left', 'primary.main'], ['right', 'success.main']] as const)('the %s drum is outlined and named in its own colour', (drumType, accent) => {
+        const drum = renderDrum(drumType)(/drum/i);
+
+        expect(drum.color).toBe(hexToRgb(colour(accent)));
+        expect(drum.borderTopColor).toBe(hexToRgb(colour(accent)));
+        expect(getContrastRatio(drum.color, drum.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
+    });
+
+    it('stand out from Burn and Undo with a thicker outline', () => {
+        const button = renderDrum('left');
+        const [drum, burn, undo] = [button(/drum/i), button(/burn/i), button(/undo/i)];
+
+        expect(parseFloat(drum.borderTopWidth)).toBeGreaterThan(parseFloat(burn.borderTopWidth));
+        expect(parseFloat(drum.borderTopWidth)).toBeGreaterThan(parseFloat(undo.borderTopWidth));
+        expect(burn.borderTopColor).toBe(hexToRgb(colour('surface.border')));
+        expect(undo.borderTopColor).toBe(hexToRgb(colour('surface.border')));
+    });
+
+    it.each([true, false])('show a launch count that can be read when used is %s', (isUsed) => {
+        renderDrum('right', isUsed);
+
+        const count = getComputedStyle(screen.getByText('6 launches').parentElement!);
+        expect(getContrastRatio(count.color, count.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
     });
 });

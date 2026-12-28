@@ -11,7 +11,7 @@ import {
     cardSurfaceSx,
     drumControlsRowSx,
     glassPanelSx,
-    glowingPrimaryButtonSx,
+    mainButtonSx,
     singleLineCenterTitleSx,
 } from "../../../themes/styles.ts";
 import type {SxProps, Theme} from "@mui/material/styles";
@@ -140,10 +140,11 @@ export const LaunchPanel = ({
                         </Typography>
                     </Box>
                     <Button
+                        variant="contained"
                         fullWidth
                         onClick={onSignCableCheck}
                         disabled={isSigningCableCheck}
-                        sx={glowingPrimaryButtonSx}
+                        sx={mainButtonSx}
                     >
                         {isSigningCableCheck ? 'Signing...' : 'Sign Cable Check'}
                     </Button>

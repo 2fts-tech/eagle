@@ -93,14 +93,6 @@ export const LoginPage: React.FC = () => {
                                     fontSize: '1.1rem',
                                     fontWeight: 600,
                                     borderRadius: '12px',
-                                    background: `linear-gradient(to right, ${mocha.sapphire}, ${mocha.blue})`,
-                                    boxShadow: `0 4px 20px ${alpha(mocha.blue, 0.4)}`,
-                                    transition: 'all 0.2s',
-                                    '&:hover': {
-                                        transform: 'translateY(-2px)',
-                                        boxShadow: `0 6px 24px ${alpha(mocha.blue, 0.6)}`,
-                                        background: `linear-gradient(to right, ${mocha.sky}, ${mocha.sapphire})`,
-                                    }
                                 }}
                             >
                                 Sign In
