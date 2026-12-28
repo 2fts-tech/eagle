@@ -78,6 +78,7 @@ export const darkTextFieldStyles: SxProps<Theme> = {
     '&:hover fieldset': {borderColor: 'text.secondary'},
     '&.Mui-focused fieldset': {borderColor: 'primary.main'},
   },
+  '& .MuiInputBase-input::placeholder': {color: 'text.secondary', opacity: 1},
 };
 
 export const skylogCardStyle: SxProps<Theme> = {

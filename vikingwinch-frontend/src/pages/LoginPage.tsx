@@ -19,7 +19,7 @@ export const LoginPage: React.FC = () => {
                 overflow: 'hidden'
             }}
         >
-            <ThemeToggle sx={{position: 'absolute', top: 16, right: 16, zIndex: 1}}/>
+            <ThemeToggle sx={{position: 'absolute', top: 16, right: 16, zIndex: 2}}/>
             {/* Background Graphic - Left Drum (Primary Blue) */}
             <Box
                 sx={{

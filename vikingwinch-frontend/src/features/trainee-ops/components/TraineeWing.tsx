@@ -47,7 +47,7 @@ export const TraineeWing: React.FC<TraineeWingProps> = ({
                     onClick={onToggle}
                     sx={wingPanelButton}
                 >
-                    <Typography variant='subtitle2' sx={{writingMode: {xs: 'horizontal-tb', md: 'vertical-rl'}}}>
+                    <Typography variant='subtitle2' sx={{color: 'inherit', writingMode: {xs: 'horizontal-tb', md: 'vertical-rl'}}}>
                         Trainee info
                     </Typography>
                 </ButtonBase>

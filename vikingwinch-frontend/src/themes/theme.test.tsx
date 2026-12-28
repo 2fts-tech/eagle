@@ -4,7 +4,7 @@ import {render, screen} from '@testing-library/react';
 import type {ReactNode} from 'react';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {DrumControl} from '../features/launch-ops/components/DrumControl';
-import {errorBannerSx, getSlidingPillBackgroundSx, getTabButtonStyles, slidingPillSx, statusPillSx, wingPanelButton} from './styles';
+import {darkTextFieldStyles, errorBannerSx, getSlidingPillBackgroundSx, getTabButtonStyles, slidingPillSx, statusPillSx, wingPanelButton} from './styles';
 import {appTheme, clerkAppearance} from './theme';
 
 /** The least that WCAG AA accepts for normal text. */
@@ -77,6 +77,13 @@ describe.each(['dark', 'light'] as const)('The %s theme', (scheme) => {
     ])('has %s that can be read after a tap', (_, styles) => {
         const hover = (styles as States)['&:hover'];
         expect(contrast(hover.color, hover.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
+    });
+
+    it('has example text in empty fields that can be read', () => {
+        const {'& .MuiInputBase-input::placeholder': example, '& .MuiOutlinedInput-root': field} = darkTextFieldStyles as Record<string, States[string] & { opacity?: number }>;
+        // MUI fades it by default.
+        expect(example.opacity).toBe(1);
+        expect(contrast(example.color, field.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
     });
 
     it('has a toggle whose chosen half can be read', () => {
