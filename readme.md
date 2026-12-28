@@ -1,6 +1,12 @@
+<div align="center">
+
+<img src="vikingwinch-frontend/src/assets/SkylaunchWinchPixel.png" width="64" alt="Pixel art winch">
+
 # EAGLE
 
-EAGLE replaces the paper winch log at gliding squadrons.
+A digital log for glider winches
+
+</div>
 
 ## Run a test copy on your computer
 
