@@ -16,6 +16,7 @@ const CELLS = {
     OPERATOR_START_ROW: 31,
 };
 const MAX_SIGN_ONS = 5;
+const TRAINEE_ROW_HEIGHT = 3 * 12.8; // a line for each name, and one more for a name too long for its own
 const FIRST_SHEET_ROWS = 15;
 const OTHER_SHEET_ROWS = 20;
 
@@ -38,6 +39,9 @@ export const exportLog = async (winchId: number, day: string): Promise<void> => 
 
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(template);
+
+        // The template asks for this too, but ExcelJS does not read it.
+        for (const page of workbook.worksheets) page.pageSetup.fitToPage = true;
 
         const sheet = workbook.worksheets[0];
 
@@ -131,7 +135,14 @@ export const exportLog = async (winchId: number, day: string): Promise<void> => 
 
         log.sign_ons.slice(0, MAX_SIGN_ONS).forEach(({operator, trainee, signed_on_at}, i) => {
             const row = CELLS.OPERATOR_START_ROW + i;
-            sheet.getCell(`F${row}`).value = trainee ? `${operator.name} VS ${trainee.name}` : operator.name;
+            sheet.getCell(`F${row}`).value = trainee ? `${operator.name}\nVS ${trainee.name}` : operator.name;
+            if (trainee) {
+                // On one line, the trainee would be cut off by the next cell.
+                sheet.mergeCells(`F${row}:G${row}`);
+                sheet.getCell(`F${row}`).font = {name: 'Arial', size: 10}; // as the template's labels
+                sheet.getCell(`F${row}`).alignment = {wrapText: true};
+                sheet.getRow(row).height = TRAINEE_ROW_HEIGHT;
+            }
             sheet.getCell(`I${row}`).value = ukTime.format(new Date(signed_on_at));
             sheet.getCell(`K${row}`).value = operator.name;
         });

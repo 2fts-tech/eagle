@@ -47,7 +47,7 @@ const exportSheets = async (day: Partial<WinchExport>) => {
         Object.fromEntries(addresses.map(address => [address, workbook.worksheets[sheet].getCell(address).value]));
     const row = (sheet: number, number: number) =>
         ['D', 'E', 'G', 'H', 'K', 'L', 'M'].map(column => workbook.worksheets[sheet].getCell(`${column}${number}`).value);
-    return {name, cells, row};
+    return {name, cells, row, sheet: workbook.worksheets[0], sheets: workbook.worksheets};
 };
 
 beforeEach(async () => {
@@ -77,13 +77,28 @@ it('fills in the header, the signatures and the first five sign-ons', async () =
         D12: 'Ann Ash', F12: 'Ann Ash', H12: 'Bob Birch', J12: 'Bob Birch',
     });
     expect(range(5, 31).map(row => Object.values(cells(0, [`F${row}`, `I${row}`, `K${row}`])))).toEqual([
-        ['Ann Ash VS Cat Cole', '09:10', 'Ann Ash'],
+        ['Ann Ash\nVS Cat Cole', '09:10', 'Ann Ash'],
         ['Bob Birch', '10:00', 'Bob Birch'],
-        ['GONE-9 VS GONE-8', '11:00', 'GONE-9'],
+        ['GONE-9\nVS GONE-8', '11:00', 'GONE-9'],
         ['Ann Ash', '12:00', 'Ann Ash'],
         ['Bob Birch', '00:30', 'Bob Birch'],
     ]);
     expect(cells(0, ['F36'])).not.toEqual({F36: 'Ann Ash'});
+});
+
+it('gives a sign-on with a trainee the room to show both names', async () => {
+    const {sheet} = await exportSheets({sign_ons: [signOn('OFF-1', '08:10:00', 'CDT-3'), signOn('OFF-2', '09:00:00')]});
+
+    expect(sheet.getCell('F31').alignment?.wrapText).toBe(true);
+    expect(sheet.getCell('G31').master.address).toBe('F31');
+    expect(sheet.getRow(31).height).toBeCloseTo(3 * 12.8);
+    expect(sheet.getRow(32).height).toBe(12.8);
+});
+
+it('prints every sheet on one page, as the template does', async () => {
+    const {sheets} = await exportSheets({});
+
+    expect(sheets.map(sheet => sheet.pageSetup.fitToPage)).toEqual(sheets.map(() => true));
 });
 
 it('leaves the day cells empty when nothing was recorded', async () => {
