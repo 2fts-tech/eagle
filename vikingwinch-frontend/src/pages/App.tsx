@@ -2,11 +2,10 @@ import {useCallback, useEffect, useState} from 'react';
 import {Show, SignOutButton, useAuth, UserButton, useUser} from '@clerk/react';
 import {Box, Button, Typography} from '@mui/material';
 import type {SxProps, Theme} from '@mui/material/styles';
-import '../App.css';
 import {WinchOpsPage} from './WinchOpsPage';
 import {LoginPage} from './LoginPage';
-import {mocha} from '../themes/catppuccin';
 import {appBackgroundSx} from '../themes/styles';
+import {ThemeToggle} from '../themes/ThemeToggle';
 import {setApiTokenProvider} from '../core/http/fetchClient';
 import {getHome} from '../core/http/homeClient';
 import type {Home} from '../core/types';
@@ -68,7 +67,6 @@ function App() {
     if (!isLoaded) {
         return (
             <div style={{
-                color: mocha.text,
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
@@ -86,6 +84,7 @@ function App() {
                     <WinchOpsPage home={home} reloadHome={reloadHome}/>
                 ) : operatorError ? (
                     <Box sx={[appBackgroundSx, { minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 2, p: 3 }] as SxProps<Theme>}>
+                        <ThemeToggle sx={{position: 'absolute', top: 16, right: 16}}/>
                         <Typography color="error">{operatorError}</Typography>
                         <Typography>If logging in again does not help, contact an administrator.</Typography>
                         <SignOutButton>

@@ -2,7 +2,6 @@ import {Box, Button, CircularProgress, Typography} from '@mui/material';
 import type {HomeWinch, WinchStatus} from '../../../core/types';
 import {glassPanelSx, singleLineCenterTitleSx, winchButtonSx} from '../../../themes/styles.ts';
 import type {SxProps, Theme} from '@mui/material/styles';
-import {mocha} from '../../../themes/catppuccin';
 
 export type WinchLoadState = 'ready' | 'loading' | 'failed';
 
@@ -24,8 +23,8 @@ export const WinchSelectPanel = ({ winches, loadState, openWinchIds, onSelectWin
     };
 
     const statusButtonSx = (status: WinchStatus): SxProps<Theme> => {
-        if (status === 'day_finished') return {borderColor: mocha.mauve};
-        if (status === 'di_complete' || status === 'in_use') return {borderColor: mocha.peach};
+        if (status === 'day_finished') return {borderColor: 'winchStatus.finished'};
+        if (status === 'di_complete' || status === 'in_use') return {borderColor: 'winchStatus.busy'};
         return {};
     };
 

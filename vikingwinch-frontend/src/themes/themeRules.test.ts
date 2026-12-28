@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {mocha} from './catppuccin';
+import {primerLight} from './primer';
 
 const srcDir = path.resolve(process.cwd(), 'src');
 
@@ -19,15 +20,21 @@ describe('Theme rules', () => {
         expect(linesMatching(sourceFiles, /backdrop-?filter/i)).toEqual([]);
     });
 
-    it('takes every colour in the code from the Catppuccin palette', () => {
-        const files = sourceFiles.filter(file => /\.tsx?$/.test(file) && file !== path.join('themes', 'catppuccin.ts'));
+    it('takes every colour in the code from the two palettes', () => {
+        const palettes = ['catppuccin.ts', 'primer.ts'].map(file => path.join('themes', file));
+        const files = sourceFiles.filter(file => /\.tsx?$/.test(file) && !palettes.includes(file));
         expect(linesMatching(files, /#[\da-f]{3,8}\b|\b(rgb|hsl)a?\(|['"](white|black)['"]/i)).toEqual([]);
     });
 
-    it('uses only Catppuccin colours in the stylesheets', () => {
-        const palette = Object.values(mocha).map(hex => hex.slice(1)).join('|');
+    it('uses only colours from the two palettes in the stylesheets', () => {
+        const palette = [...Object.values(mocha), ...Object.values(primerLight)].map(hex => hex.slice(1)).join('|');
         const stylesheets = sourceFiles.filter(file => file.endsWith('.css'));
         expect(linesMatching(stylesheets, new RegExp(`#(?!(${palette})\\b)[\\da-f]{3,8}\\b|\\b(rgb|hsl)a?\\(`, 'i'))).toEqual([]);
+    });
+
+    it('names no palette outside the theme, so every colour changes with it', () => {
+        const files = sourceFiles.filter(file => path.dirname(file) !== 'themes');
+        expect(linesMatching(files, /\b(mocha|primerLight)\b/)).toEqual([]);
     });
 
     it('looks the same whether the device is in light or dark mode', () => {

@@ -1,4 +1,4 @@
-/** Catppuccin Mocha, from https://catppuccin.com/palette. The only place colours are written out. */
+/** Catppuccin Mocha, from https://catppuccin.com/palette. Colours are only written here and in primer.ts. */
 export const mocha = {
     rosewater: '#f5e0dc',
     flamingo: '#f2cdcd',

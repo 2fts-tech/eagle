@@ -54,6 +54,11 @@ describe('WinchOpsPage', () => {
         expect(screen.queryByRole('button', {name: 'Sign out'})).not.toBeInTheDocument();
     });
 
+    it('can be switched to light mode from the top bar', () => {
+        renderPage();
+        expect(screen.getByRole('button', {name: 'Switch to light mode'})).toBeInTheDocument();
+    });
+
     it('opens the picked winch in its tab', () => {
         renderPage();
 
