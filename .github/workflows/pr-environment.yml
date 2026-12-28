@@ -23,7 +23,7 @@ env:
   TF_VAR_project: ${{ vars.PR_PROJECT }}
   TF_VAR_pr: ${{ github.event.number }}
   TF_VAR_image: europe-west2-docker.pkg.dev/${{ vars.PR_PROJECT }}/eagle/api:${{ github.sha }}
-  TF_VAR_clerk_issuer: ${{ vars.PR_CLERK_ISSUER }}
+  TF_VAR_clerk_issuer: ${{ vars.CLERK_ISSUER }}
 
 jobs:
   put-up:
@@ -54,7 +54,7 @@ jobs:
       - name: Build the site
         working-directory: vikingwinch-frontend
         env:
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.PR_CLERK_PUBLISHABLE_KEY }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
           VITE_CLERK_JWT_TEMPLATE: eagle_api
           VITE_API_URL: /api
           VITE_ENVIRONMENT: preview

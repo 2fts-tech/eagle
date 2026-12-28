@@ -16,9 +16,10 @@ it all.
 
 - **Anyone with the link can open the site.** Only use made-up data and test users.
 - **PRs from forks get nothing**, because the repository is public.
-- **Anyone who can push a branch controls the PR project**, including its Clerk key,
-  because a PR can change its own workflow. So the project has a Clerk application of
-  its own, and no access to test or production.
+- **Anyone who can push a branch controls the PR project**, because a PR can change its
+  own workflow. The project has no access to the test or production projects.
+- **Sign-in uses the same Clerk Development instance as the test site.** So anyone who
+  can push a branch can also get a key that changes the test site's users.
 - **After closing and reopening a PR**, wait five minutes. Google does not let a
   database name be used again sooner.
 - **Closing a PR that has a merge conflict deletes nothing**, because GitHub does not
@@ -56,13 +57,10 @@ This is done once, before the first PR. Replace `PROJECT` with the project's ID.
    terraform import -var project=PROJECT google_firebase_hosting_site.this projects/PROJECT/sites/PROJECT
    ```
 
-5. Create a Clerk application for PR environments. In its Development instance:
-   - add a JWT template called `eagle_api` with the claims `{"aud": "eagle_api"}`
-   - add a made-up user with a first and last name, and the public metadata
-     `{"operator_sn": "TEST001", "squadron_id": "testvgs"}`
-6. In the project's Secret Manager, open `clerk-secret-key` and add Clerk's secret key as
-   a new version.
-7. Add four repository variables on GitHub. None of them is secret.
+5. In Clerk's Development instance, add a second secret key for the PR environments, so
+   it can be deleted without breaking the test site. In the project's Secret Manager,
+   open `clerk-secret-key` and add that key as a new version.
+6. Add three repository variables on GitHub. None of them is secret. The site also uses
+   `VITE_CLERK_PUBLISHABLE_KEY`, which the test site already needs.
    - `PR_PROJECT` and `PR_WORKLOAD_IDENTITY_PROVIDER`, which `terraform apply` prints
-   - `PR_CLERK_PUBLISHABLE_KEY`, which starts with `pk_test_`
-   - `PR_CLERK_ISSUER`, Clerk's Frontend API URL, with no slash at the end
+   - `CLERK_ISSUER`, the Development instance's Frontend API URL, with no slash at the end
