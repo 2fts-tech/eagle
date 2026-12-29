@@ -23,6 +23,13 @@ class Repair:
         """The service numbers of those who have signed."""
         return [step.service_no for step in (self.worker, self.supervisor) if step]
 
+    def has_other_signer(self, service_no: str) -> bool:
+        return any(signer != service_no for signer in self.signers)
+
+    def can_be_deleted_by(self, service_no: str) -> bool:
+        """Only by whoever added it, and never with someone else's signature on it."""
+        return self.added_by == service_no and not self.has_other_signer(service_no)
+
     @property
     def is_signed(self) -> bool:
         """Whether both people have signed."""

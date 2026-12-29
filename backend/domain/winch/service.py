@@ -116,7 +116,7 @@ class WinchService:
             signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee_sn=sign_on.trainee),
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
             remarks=await self._remarks(repos, day),
-            repairs=[RepairView.of(repair, person) for repair in repairs],
+            repairs=[RepairView.of(repair, person, principal.operator_sn) for repair in repairs],
         )
 
     async def _remarks(self, repos: Repos, day: Day | None) -> list[RemarkView]:

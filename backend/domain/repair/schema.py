@@ -30,9 +30,12 @@ class RepairView(BaseModel):
     added_at: datetime
     worker: Person | None
     supervisor: Person | None
+    can_delete: bool  # by the caller
 
     @classmethod
-    def of(cls, repair: Repair, person: Callable[[str | None], Person | None], **more) -> "RepairView":
+    def of(
+        cls, repair: Repair, person: Callable[[str | None], Person | None], caller_sn: str, **more
+    ) -> "RepairView":
         return cls(
             id=repair.id,
             text=repair.text,
@@ -40,6 +43,7 @@ class RepairView(BaseModel):
             added_at=repair.added_at,
             worker=repair.worker and person(repair.worker.service_no),
             supervisor=repair.supervisor and person(repair.supervisor.service_no),
+            can_delete=repair.can_be_deleted_by(caller_sn),
             **more,
         )
 

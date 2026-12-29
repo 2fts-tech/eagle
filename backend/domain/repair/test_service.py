@@ -104,7 +104,7 @@ async def test_adding_a_repair_signs_it_if_the_caller_took_part(signing_as, sign
     ))
     assert view.model_dump() == {
         "id": str(ID), "text": "New rope", "launch_id": launch_id, "added_at": NOW,
-        "worker": None, "supervisor": None, **{role: JANE for role in signed},
+        "worker": None, "supervisor": None, **{role: JANE for role in signed}, "can_delete": True,
     }
 
 
@@ -168,7 +168,7 @@ async def test_reading_a_repair_gives_what_a_signer_needs_to_see_even_the_next_d
 
     assert view.model_dump() == {
         "id": str(ID), "text": "New rope", "launch_id": "launch-1", "added_at": NINE,
-        "worker": JANE, "supervisor": None,
+        "worker": JANE, "supervisor": None, "can_delete": False,
         "registration": "W1", "day": DATE, "added_by": BOB, "launch": {"drum": "left", "number": 7},
     }
     assert tx.used == {"read"}, "it holds up nobody who is saving"
@@ -204,7 +204,7 @@ async def test_signing_records_the_caller_and_the_time_and_keeps_the_rest(role, 
     repos.repairs.save.assert_awaited_once_with(1, signed)
     assert view.model_dump() == {
         "id": str(ID), "text": "New rope", "launch_id": "launch-1", "added_at": NINE,
-        role: JANE, other: BOB if already else None,
+        role: JANE, other: BOB if already else None, "can_delete": False,
     }
     repos.days.get.assert_not_awaited()
 
@@ -238,9 +238,10 @@ async def test_the_worker_and_the_supervisor_are_two_people_and_neither_is_repla
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("signed", [{}, {"worker": BY_OP_B}, {"supervisor": BY_OP_B}], ids=["neither", "worker", "supervisor"])
-async def test_a_repair_can_be_deleted_until_both_have_signed(signed, repos, repairs):
-    saved_repair(repos, **signed)
+@pytest.mark.parametrize("signed", [{}, {"worker": BY_OP_A}, {"supervisor": BY_OP_A}], ids=["neither", "worker", "supervisor"])
+async def test_whoever_added_a_repair_can_delete_it_while_nobody_else_has_signed(signed, repos, repairs):
+    saved_repair(repos, added_by="OP-A", **signed)
+    assert (await repairs.get(CALLER, 1, str(ID))).can_delete
 
     await repairs.delete(CALLER, 1, str(ID))
 
@@ -248,8 +249,22 @@ async def test_a_repair_can_be_deleted_until_both_have_signed(signed, repos, rep
 
 
 @pytest.mark.asyncio
-async def test_a_fully_signed_repair_cannot_be_deleted(repos, repairs):
-    saved_repair(repos, worker=BY_OP_A, supervisor=BY_OP_B)
+@pytest.mark.parametrize("signed", [
+    {"worker": BY_OP_B}, {"supervisor": BY_OP_B}, {"worker": BY_OP_A, "supervisor": BY_OP_B},
+], ids=["worker", "supervisor", "both"])
+async def test_a_repair_that_someone_else_has_signed_cannot_be_deleted(signed, repos, repairs):
+    saved_repair(repos, added_by="OP-A", **signed)
 
+    assert not (await repairs.get(CALLER, 1, str(ID))).can_delete
     await assert_refused(repairs.delete(CALLER, 1, str(ID)), repos, Conflict,
-                         "A repair that both people have signed cannot be deleted.")
+                         "Someone else has signed this repair, so it cannot be deleted.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed", [{}, {"worker": BY_OP_A}], ids=["unsigned", "signed by the caller"])
+async def test_nobody_can_delete_a_repair_that_someone_else_added(signed, repos, repairs):
+    saved_repair(repos, added_by="OP-B", **signed)
+
+    assert not (await repairs.get(CALLER, 1, str(ID))).can_delete
+    await assert_refused(repairs.delete(CALLER, 1, str(ID)), repos, Forbidden,
+                         "Only the person who added a repair can delete it.")

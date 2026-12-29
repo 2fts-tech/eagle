@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from core.clock import utc_now
-from core.errors import Conflict, NotFound, RuleViolation
+from core.errors import Conflict, Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
@@ -39,14 +39,14 @@ class RepairService:
         winch = await self._authz.winch(repos, principal, winch_id)
         saved = await repos.repairs.get(winch.id, str(payload.id))
         if saved:  # already, but the reply was lost
-            return await self._view(repos, winch, saved)
+            return await self._view(repos, principal, winch, saved)
         now = self._now()
         day = await repos.days.get(winch.id, now.date())
         DayProgress(day).require_under_way()
         if payload.launch_id is not None and payload.launch_id not in {launch.id for launch in day.launches}:
             raise NotFound("Launch not found")
         signature = Step(service_no=principal.operator_sn, timestamp=now)
-        return await self._save(repos, winch, Repair(
+        return await self._save(repos, principal, winch, Repair(
             id=str(payload.id),
             day=day.date,
             text=payload.text,
@@ -65,6 +65,7 @@ class RepairService:
         return RepairDetail.of(
             repair,
             person,
+            principal.operator_sn,
             registration=winch.registration,
             day=repair.day,
             added_by=person(repair.added_by),
@@ -78,20 +79,22 @@ class RepairService:
         repair = await self._find(repos, winch, repair_id)
         signed = getattr(repair, role)
         if signed and signed.service_no == principal.operator_sn:  # already, but the reply was lost
-            return await self._view(repos, winch, repair)
+            return await self._view(repos, principal, winch, repair)
         if signed:
             raise Conflict(f"Someone else has already signed as the {role}.")
         if principal.operator_sn in repair.signers:
             other = "worker" if role == "supervisor" else "supervisor"
             raise RuleViolation(f"You signed as the {other}, so someone else must be the {role}.")
         signature = Step(service_no=principal.operator_sn, timestamp=self._now())
-        return await self._save(repos, winch, replace(repair, **{role: signature}))
+        return await self._save(repos, principal, winch, replace(repair, **{role: signature}))
 
     async def _delete(self, repos: Repos, principal: Principal, winch_id: int, repair_id: str) -> None:
         winch = await self._authz.winch(repos, principal, winch_id)
         repair = await self._find(repos, winch, repair_id)
-        if repair.is_signed:
-            raise Conflict("A repair that both people have signed cannot be deleted.")
+        if repair.added_by != principal.operator_sn:
+            raise Forbidden("Only the person who added a repair can delete it.")
+        if repair.has_other_signer(principal.operator_sn):
+            raise Conflict("Someone else has signed this repair, so it cannot be deleted.")
         await repos.repairs.delete(winch.id, repair.id)
 
     async def _find(self, repos: Repos, winch: Winch, repair_id: str) -> Repair:
@@ -100,10 +103,12 @@ class RepairService:
             raise NotFound("Repair not found")
         return repair
 
-    async def _save(self, repos: Repos, winch: Winch, repair: Repair) -> RepairView:
-        view = await self._view(repos, winch, repair)  # first, because the database refuses a read after a write
+    async def _save(self, repos: Repos, principal: Principal, winch: Winch, repair: Repair) -> RepairView:
+        view = await self._view(repos, principal, winch, repair)  # first, because the database refuses a read after a write
         await repos.repairs.save(winch.id, repair)
         return view
 
-    async def _view(self, repos: Repos, winch: Winch, repair: Repair) -> RepairView:
-        return RepairView.of(repair, await find_people(repos, winch.squadron_id, repair.signers))
+    async def _view(self, repos: Repos, principal: Principal, winch: Winch, repair: Repair) -> RepairView:
+        return RepairView.of(
+            repair, await find_people(repos, winch.squadron_id, repair.signers), principal.operator_sn,
+        )

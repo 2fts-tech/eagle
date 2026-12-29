@@ -521,7 +521,9 @@ async def test_undoing_a_launch_keeps_its_repairs_signed_or_not(world):
 
     assert (await undo(launch)).status_code == 204
 
-    assert await todays_repairs() == [{**repair, "launch_id": None} for repair in (signed, unsigned)]
+    assert await todays_repairs() == [
+        {**repair, "launch_id": None, "can_delete": False} for repair in (signed, unsigned)
+    ]
 
 
 @pytest.mark.asyncio
@@ -656,13 +658,15 @@ async def test_repairs_are_listed_in_today_with_who_has_signed(world):
     repairs = [response.json() for response in added]
     assert repairs == [
         {"id": repairs[0]["id"], "text": "New rope", "launch_id": launch["id"], "added_at": repairs[0]["added_at"],
-         "worker": ANN, "supervisor": None},
+         "worker": ANN, "supervisor": None, "can_delete": True},
         {"id": repairs[1]["id"], "text": "Shackle", "launch_id": None, "added_at": repairs[1]["added_at"],
-         "worker": None, "supervisor": ANN},
+         "worker": None, "supervisor": ANN, "can_delete": True},
         {"id": repairs[2]["id"], "text": "Weak link", "launch_id": None, "added_at": repairs[2]["added_at"],
-         "worker": None, "supervisor": None},
+         "worker": None, "supervisor": None, "can_delete": True},
     ]
     assert await todays_repairs() == repairs
+    sign_in("OP-A2")
+    assert await todays_repairs() == [{**repair, "can_delete": False} for repair in repairs]
 
 
 @pytest.mark.asyncio
@@ -675,7 +679,7 @@ async def test_a_signer_can_read_one_repair(world):
     response = await call("GET", f"/winches/1/repairs/{repair['id']}")
 
     assert (response.status_code, response.json()) == (200, {
-        **repair, "registration": "W1", "day": f"{datetime.now(timezone.utc).date()}", "added_by": ANN,
+        **repair, "can_delete": False, "registration": "W1", "day": f"{datetime.now(timezone.utc).date()}", "added_by": ANN,
         "launch": {"drum": "right", "number": 1},
     })
 
@@ -702,7 +706,9 @@ async def test_two_people_sign_a_repair(world):
 
     assert [response.status_code for response in (worked, supervised, again)] == [200] * 3
     assert worked.json() == {**repair, "worker": ANN}
-    assert supervised.json() == again.json() == {**repair, "worker": ANN, "supervisor": AMY}
+    assert supervised.json() == again.json() == {
+        **repair, "worker": ANN, "supervisor": AMY, "can_delete": False,
+    }
     assert await todays_repairs() == [supervised.json()]
 
 
@@ -717,17 +723,19 @@ async def test_a_signature_needs_a_role(role, world):
 
 
 @pytest.mark.asyncio
-async def test_a_repair_can_be_deleted_until_both_have_signed(world):
+async def test_a_repair_can_be_deleted_by_whoever_added_it_until_someone_else_signs(world):
     await open_today(world)
-    kept, deleted = [(await add_repair(signing_as="worker")).json()["id"] for _ in range(2)]
+    signed, deleted = [(await add_repair(signing_as="worker")).json()["id"] for _ in range(2)]
     sign_in("OP-A2")
-    await sign_repair(kept, "supervisor")
+    assert_refused(await delete_repair(deleted), 403, "Only the person who added a repair can delete it.")
+    await sign_repair(signed, "supervisor")
+    sign_in("OP-A")
 
     response = await delete_repair(deleted)
 
     assert (response.status_code, response.content) == (204, b"")
-    assert_refused(await delete_repair(kept), 409, "A repair that both people have signed cannot be deleted.")
-    assert [repair["id"] for repair in await todays_repairs()] == [kept]
+    assert_refused(await delete_repair(signed), 409, "Someone else has signed this repair, so it cannot be deleted.")
+    assert [(repair["id"], repair["can_delete"]) for repair in await todays_repairs()] == [(signed, False)]
 
 
 @pytest.mark.asyncio
