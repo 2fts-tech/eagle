@@ -179,7 +179,9 @@ inside their own transaction, so the check and the work see the same data.
 - Individual-operator principals may access only winches in the resolved
   operator's squadron.
 
-Every endpoint under `/winches/{winch_id}` makes this check, except the one for repairs, which answers `501` and touches nothing until #176. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`. A remark does the same, and answers `404`.
+Every endpoint under `/winches/{winch_id}` makes this check. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`. A new remark or repair does the same, and answers `404`. A repair is looked for only on that winch, and answers `404` too.
+
+Anyone who passes this check may add a repair, sign it as its worker or its supervisor, and delete it until both have signed. A signature is always the caller's own, and one person cannot sign as both. EAGLE does not know who is a supervisor until #130.
 
 ### Users
 
@@ -187,7 +189,8 @@ Every endpoint under `/winches/{winch_id}` makes this check, except the one for 
 
 - An individual-operator principal may act only as the operator represented by its token.
 - No endpoint lists the operators in a squadron. A winch's day names only the
-  operator signed on to it, with just the service number of their trainee. An
+  operator signed on to it, with just the service number of their trainee, and
+  whoever has signed a repair. One repair also names who added it. An
   export names only the people in that day's records.
 - `GET /people/{service_no}` gives only the initials of someone in the caller's
   squadron, so an operator can check a trainee's number. Every other number gets

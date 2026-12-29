@@ -26,7 +26,7 @@ tested.
 | Sign-on | no trainee; valid trainee; unknown number; wrong initials; trainee changed or removed after signing on; current operator as trainee; reload existing log; cross-squadron operator or trainee; before DI; after finish | Decision table, data-flow testing |
 | Cable check/launch gate | launch before cable check; after cable check; after finish; left/right drum; first and subsequent numbered launch; burn; undo; undo of a launch that is no longer the latest; undo after finish | State transition, concurrency, pairwise drum/burn combinations |
 | Corrections | neither drum differs; left only; right only; both; no brought-forward number; negative; maximum integer; failure part way through the DI | Boundary value analysis, transaction/atomicity testing |
-| Remarks/repairs | no previous launch; no launch chosen; empty text; too long text; normal remark; launch from another winch or day; launch undone, before and during the save; day not inspected; day finished; sent again after a lost reply; refused or lost with the pop-up closed; launch still being sent; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
+| Remarks/repairs | no previous launch; no launch chosen; empty text; too long text; normal remark; launch from another winch or day; launch undone, before and during the save; day not inspected; day finished; sent again after a lost reply; refused or lost with the pop-up closed; launch still being sent; repair text in remarks panel; added as worker, supervisor or neither; signed by two people; same person as both; role already signed by someone else; same signature sent again; signer from another squadron; two signatures at the same moment; deleted before and after both sign; finish with a signature missing; repair added during a finish; launch of a signed repair undone | Equivalence classes, decision table |
 | Finish day | no DI hours; equal stop/DI hours; lower stop hours; decimal stop hours; valid stop; second finish; launch after finish | Boundary values, state transition |
 | Retrieval/export | day boundary timestamps; no records; multiple sign-ons; different cable-check/finish operators; burns; remarks and repairs; more than 15 launches | Boundary/date testing, data mapping, oracle comparison |
 | Administration | role/resource/action matrix; valid CRUD; invalid role; audit fields; historical record correction; concurrent admin/operator changes | Decision table, authorization testing, audit/oracle comparison |
@@ -98,7 +98,7 @@ address or discuss in the portfolio:
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
   should show a successful run rather than only citing the YAML definition.
-- repairs (FR-026, FR-027) cannot be added in the app, and are not saved, until #176;
+- repairs (FR-026, FR-027) can be saved and signed through the API only. The app gets them in #184 to #186, and the spreadsheet in #187;
 - shared-device isolation and administrative role workflows are target features
   not yet evidenced by the current implementation;
 - the exact applicable MOD JSP documents and compliance ownership still need

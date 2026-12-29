@@ -192,7 +192,7 @@ loads.
    from `useDayOps()`, which adds the saved one to `today`, or shows a failure as for a
    launch, so it is seen even when the pop-up is closed or gone. The list shows
    only remarks whose launch is still in `LaunchOpsProvider`, so an undo takes its
-   remarks off the screen at once. Repairs cannot be added in the app until #176.
+   remarks off the screen at once. Repairs cannot be added in the app until #184.
 
 ## Feature Slices Directory Map
 

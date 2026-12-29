@@ -24,6 +24,9 @@ winches/{winch_id}           registration, squadron_id, counters {left, right, h
                              finish_day   {service_no, timestamp, hours}
                              launches     {launch_id: {number, drum, launched_at, operator_sn}}
   remarks/{id}               day, text, launch_id, added_by, added_at
+  repairs/{id}               day, text, launch_id, added_by, added_at,
+                             worker       {service_no, timestamp}
+                             supervisor   {service_no, timestamp}
 ```
 
 - **One document holds a winch's whole day.** Every screen and the export need all
@@ -32,8 +35,9 @@ winches/{winch_id}           registration, squadron_id, counters {left, right, h
 - **A step's field is missing until the step is taken.** Sign-ons are a list,
   because there can be several. `corrected` holds only the drums whose number was
   wrong.
-- **Remarks are beside the days, not in them.** All the remarks on a winch can then be
-  listed without reading every day. `launch_id` is null for a remark about no launch.
+- **Remarks and repairs are beside the days, not in them.** All of a winch's can then be
+  listed without reading every day. `launch_id` is null for one about no launch. A
+  repair's `worker` and `supervisor` are missing until they sign.
 - **The winch holds the counters.** Launch numbers come from there, not from
   searching for the last launch. The service updates them in the same transaction.
 - **`launched_at` gives the order of launches.** Copies of the API can have slightly
@@ -63,12 +67,16 @@ login is refused with 403.
   is lost, Google's library sends it again, is refused, and runs the function again.
   The launch ID is made before the transaction starts, so the second run finds the
   launch already there. The other steps answer 409, and the app loads the day again.
-  The app makes a remark's ID and keeps it until the remark is saved. The API answers an
-  ID it already has with the saved remark, so sending one again is safe, even after the finish.
+  The app makes the ID of a remark or a repair and keeps it until that is saved. The API answers
+  an ID it already has with the saved one, so sending it again is safe, even after the finish.
+  The same signature sent again also changes nothing.
   A sign-on has no such check and could be listed twice.
-- **A remark reads the day but does not change it.** A finish or an undo at the same
-  moment does change the day, so one of the two runs again. Undoing a launch finds and
-  deletes its remarks in the same transaction, so none is left behind.
+- **A new remark or repair reads the day but does not change it.** A finish or an undo at
+  the same moment does change the day, so one of the two runs again. Undoing a launch
+  deletes its remarks and sets the `launch_id` of its repairs to null in the same
+  transaction, so nothing is left on a launch that is gone.
+- **The finish reads the day's repairs in its own transaction.** It is refused while a
+  signature is missing, so no finished day can have one missing.
 - **A save touches only what changed.** Only the inspection writes a whole day, and
   it fails if the day exists.
 - **A transaction gets 8 seconds.** After that, or if the database cannot be
@@ -125,8 +133,8 @@ test runs on a real project, and the production project is refused.
 
 ## Consequences
 
-- Opening a winch reads four documents, plus the people signed on to it and the day's
-  remarks. Recording a launch reads five and writes two.
+- Opening a winch reads four documents, plus the people it names and the day's remarks
+  and repairs. Recording a launch reads five and writes two.
 - A transaction cannot read what it has just saved, so the inspection, sign-on, cable
   check and finish each read the day back in a second one.
 - Squadron and service numbers must match exactly, including capitals. MySQL ignored
@@ -135,7 +143,6 @@ test runs on a real project, and the production project is refused.
   one as unknown.
 - Launch IDs are random text, and say nothing about order.
 - Finished days are never deleted, apart from by the development reset.
-- Repairs are not saved until #176. Their endpoint answers 501.
 
 **Moving into vgs-stars:** the repositories, layout and tests can be copied across.
 vgs-stars keeps its own list of people in `roster_people`, so someone will have to
