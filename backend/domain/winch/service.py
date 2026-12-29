@@ -10,6 +10,7 @@ from domain.day_log.entities import Day, DayProgress
 from domain.launch.entities import Drum
 from domain.launch.schema import LaunchView
 from domain.remark.schema import RemarkView
+from domain.repair.schema import RepairView
 from domain.repositories import Repos
 from domain.user.schema import Person
 from domain.winch.entities import Winch
@@ -26,7 +27,7 @@ from domain.winch.schema import (
 )
 
 
-async def _find_people(
+async def find_people(
     repos: Repos, winch: Winch, service_nos: Iterable[str | None]
 ) -> Callable[[str | None], Person | None]:
     """Look up the people a winch's records name. Anyone who has left its squadron is named by service number."""
@@ -56,7 +57,7 @@ class WinchService:
         inspection, cable_check, finish = progress.inspection, progress.cable_check, progress.finish
         sign_ons = day.sign_ons if day else []
         launches = day.launches if day else []
-        person = await _find_people(repos, winch, [
+        person = await find_people(repos, winch, [
             inspection and inspection.service_no,
             cable_check and cable_check.service_no,
             *(sign_on.service_no for sign_on in sign_ons),
@@ -107,7 +108,11 @@ class WinchService:
         day = await repos.days.get(winch_id, today)
         progress = DayProgress(day)
         sign_on = progress.sign_on
-        person = await _find_people(repos, winch, [sign_on.service_no] if sign_on else [])
+        repairs = await repos.repairs.list_for_day(winch_id, today) if day else []
+        person = await find_people(repos, winch, [
+            sign_on and sign_on.service_no,
+            *(service_no for repair in repairs for service_no in repair.signers),
+        ])
 
         def on_drum(drum: Drum) -> list[LaunchView]:
             return [LaunchView.of(launch) for launch in day.launches if launch.drum == drum] if day else []
@@ -123,6 +128,7 @@ class WinchService:
             signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee_sn=sign_on.trainee),
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
             remarks=await self._remarks(repos, day),
+            repairs=[RepairView.of(repair, person) for repair in repairs],
         )
 
     async def _remarks(self, repos: Repos, day: Day | None) -> list[RemarkView]:

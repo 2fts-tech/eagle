@@ -6,6 +6,7 @@ from core.schemas import ORMModel
 from domain.day_log.entities import Stage
 from domain.launch.schema import LaunchView
 from domain.remark.schema import RemarkView
+from domain.repair.schema import RepairView
 from domain.user.schema import Person
 
 
@@ -46,6 +47,7 @@ class Today(BaseModel):
     signed_on: SignedOn | None
     launches: TodayLaunches
     remarks: list[RemarkView]
+    repairs: list[RepairView]
 
 
 class ExportSignOn(BaseModel):
@@ -66,7 +68,7 @@ class ExportLaunch(BaseModel):
     is_burn: bool
     launched_at: datetime
     driver: Person
-    # Always empty until #176 saves them.
+    # Always empty until #187 fills them.
     repairs: list[ExportRepair] = []
 
 

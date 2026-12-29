@@ -2,12 +2,6 @@ import type {Person} from './Person';
 
 export type Stage = 'inspection' | 'sign_on' | 'launch' | 'finished';
 
-export interface Repair {
-    text: string;
-    worker_sn: string;
-    supervisor_sn: string;
-}
-
 export interface Launch {
     id: string;
     /** Burns have none. */
@@ -15,7 +9,6 @@ export interface Launch {
     is_burn: boolean;
     launched_at: string;
     driver_sn: string;
-    repairs: Repair[];
 }
 
 export interface Remark {

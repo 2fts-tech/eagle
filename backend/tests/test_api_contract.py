@@ -18,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 
 import auth
 from auth import Principal, get_current_principal, get_refreshed_principal
-from conftest import count_launches, count_remarks, count_steps, save_counters, save_in_day, save_world
+from conftest import count_launches, count_remarks, count_repairs, count_steps, save_counters, save_in_day, save_world
 from database.firestore import TransactionRunner
 from dependencies import get_transaction_runner
 from domain.day_log.repository import DayRepository
@@ -100,6 +100,8 @@ async def count_users(db) -> int:
 
 INSPECTION = {"left": 10, "right": 20, "hours": 315.6}
 
+REPAIR_ID = str(uuid4())
+
 WINCH_ENDPOINTS = [
     ("GET", "/winches/{winch}/export?day=" + DAY, None),
     ("GET", "/winches/{winch}/today", None),
@@ -110,6 +112,8 @@ WINCH_ENDPOINTS = [
     ("POST", "/winches/{winch}/launches", {"drum": "left", "is_burn": False, "driver_sn": "OP-A"}),
     ("DELETE", "/winches/{winch}/launches/1", None),
     ("POST", "/winches/{winch}/remarks", {"id": str(uuid4()), "text": "PLF", "launch_id": None}),
+    ("POST", "/winches/{winch}/repairs", {"id": REPAIR_ID, "text": "Rope", "launch_id": None, "signing_as": "worker"}),
+    ("GET", "/winches/{winch}/repairs/" + REPAIR_ID, None),
 ]
 
 
@@ -125,7 +129,8 @@ async def test_another_squadrons_winch_is_refused(method, path, body, world):
     await seed_launch(world, 1, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B", timestamp=datetime.now(timezone.utc))
 
     assert_refused(await call(method, path.format(winch=2), json=body), 403, WINCH_REFUSED)
-    assert (await count_launches(world), await count_steps(world), await count_remarks(world)) == (1, 0, 0)
+    assert (await count_launches(world), await count_steps(world)) == (1, 0)
+    assert (await count_remarks(world), await count_repairs(world)) == (0, 0)
 
 
 # --- Home ---
@@ -205,16 +210,17 @@ async def test_today_has_everything_a_winch_tab_shows(world):
         "launches": {
             "left": [
                 {"id": "2", "number": 3157, "is_burn": False, "launched_at": f"{today}T09:15:00Z",
-                 "driver_sn": "OP-A", "repairs": []},
+                 "driver_sn": "OP-A"},
                 {"id": "3", "number": None, "is_burn": True, "launched_at": f"{today}T09:30:00Z",
-                 "driver_sn": "OP-A2", "repairs": []},
+                 "driver_sn": "OP-A2"},
             ],
             "right": [
                 {"id": "4", "number": 1, "is_burn": False, "launched_at": f"{today}T09:45:00Z",
-                 "driver_sn": "OP-A", "repairs": []},
+                 "driver_sn": "OP-A"},
             ],
         },
         "remarks": [],
+        "repairs": [],
     })
 
 
@@ -233,6 +239,7 @@ async def test_today_on_a_winch_that_has_never_been_used(world):
         "signed_on": None,
         "launches": {"left": [], "right": []},
         "remarks": [],
+        "repairs": [],
     })
 
 
@@ -287,6 +294,7 @@ async def test_each_step_moves_the_day_on(world):
         "signed_on": None,
         "launches": {"left": [], "right": []},
         "remarks": [],
+        "repairs": [],
     }
     assert inspected.json() == before
     after_sign_on = {**before, "stage": "launch", "signed_on": {"operator": ANN, "trainee_sn": "OP-A2"}}
@@ -420,7 +428,7 @@ async def test_a_new_launch_looks_the_same_as_when_the_day_is_read_again(world):
     launch = recorded.json()
     assert recorded.status_code == 201
     assert launch == {"id": launch["id"], "number": 1, "is_burn": False, "launched_at": launch["launched_at"],
-                      "driver_sn": "OP-A2", "repairs": []}
+                      "driver_sn": "OP-A2"}
     assert launch["launched_at"].endswith("Z")
     assert (await call("GET", "/winches/1/today")).json()["launches"]["left"] == [launch]
 
@@ -517,7 +525,7 @@ async def test_an_undo_that_fails_deletes_nothing(fails, world):
     assert (await record_launch()).json()["number"] == 2
 
 
-# --- Remarks and repairs ---
+# --- Remarks ---
 
 
 async def add_remark(text: str = "PLF", launch_id: str | None = None, remark_id: str | None = None) -> httpx.Response:
@@ -597,12 +605,110 @@ async def test_a_remark_needs_an_id_and_text_and_says_whether_it_has_a_launch(bo
     assert await count_remarks(world) == 0
 
 
-@pytest.mark.asyncio
-async def test_repairs_say_they_are_not_saved(world):
-    path, body = "/winches/1/launches/1/repairs", {"text": "rope", "worker_sn": "OP-A", "supervisor_sn": "OP-A2"}
+# --- Repairs ---
 
-    assert_refused(await call("POST", path, json=body), 501, "Repairs cannot be saved yet")
-    assert (await call("POST", path, json={**body, "text": " "})).status_code == 422
+
+async def add_repair(
+    text: str = "New rope", launch_id: str | None = None, signing_as: str | None = None, repair_id: str | None = None,
+) -> httpx.Response:
+    body = {"id": repair_id or str(uuid4()), "text": text, "launch_id": launch_id, "signing_as": signing_as}
+    return await call("POST", "/winches/1/repairs", json=body)
+
+
+async def todays_repairs() -> list[dict]:
+    return (await call("GET", "/winches/1/today")).json()["repairs"]
+
+
+@pytest.mark.asyncio
+async def test_repairs_are_listed_in_today_with_who_has_signed(world):
+    await open_today(world)
+    launch = (await record_launch()).json()
+
+    added = [await add_repair(" New rope\n", launch["id"], "worker"), await add_repair("Shackle", None, "supervisor"),
+             await add_repair("Weak link")]
+
+    assert [response.status_code for response in added] == [201] * 3
+    repairs = [response.json() for response in added]
+    assert repairs == [
+        {"id": repairs[0]["id"], "text": "New rope", "launch_id": launch["id"], "added_at": repairs[0]["added_at"],
+         "worker": ANN, "supervisor": None},
+        {"id": repairs[1]["id"], "text": "Shackle", "launch_id": None, "added_at": repairs[1]["added_at"],
+         "worker": None, "supervisor": ANN},
+        {"id": repairs[2]["id"], "text": "Weak link", "launch_id": None, "added_at": repairs[2]["added_at"],
+         "worker": None, "supervisor": None},
+    ]
+    assert await todays_repairs() == repairs
+
+
+@pytest.mark.asyncio
+async def test_a_signer_can_read_one_repair(world):
+    await open_today(world)
+    launch = (await record_launch(drum="right")).json()
+    repair = (await add_repair("New rope", launch["id"], "worker")).json()
+    sign_in("OP-A2")
+
+    response = await call("GET", f"/winches/1/repairs/{repair['id']}")
+
+    assert (response.status_code, response.json()) == (200, {
+        **repair, "registration": "W1", "day": f"{datetime.now(timezone.utc).date()}", "added_by": ANN,
+        "launch": {"drum": "right", "number": 1},
+    })
+
+
+@pytest.mark.asyncio
+async def test_a_repair_that_does_not_exist_is_not_found(world):
+    assert_refused(await call("GET", f"/winches/1/repairs/{REPAIR_ID}"), 404, "Repair not found")
+    assert (await call("GET", "/winches/1/repairs/not-a-uuid")).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_repair_sent_again_after_a_lost_reply_is_saved_once(world):
+    await open_today(world)
+    first = await add_repair("New rope", None, "worker", REPAIR_ID)
+
+    again = await add_repair("New rope", None, "worker", REPAIR_ID)
+
+    assert (again.status_code, again.json()) == (201, first.json())
+    assert first.json()["id"] == REPAIR_ID
+    assert await count_repairs(world) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_repair_needs_one_of_todays_launches_on_that_winch(world):
+    now = datetime.now(timezone.utc)
+    await seed_launch(world, 1, id="other-winch", winch_id=2, squadron_id=SQN_B, timestamp=now)
+    await seed_launch(world, 2, id="yesterday", timestamp=now - timedelta(days=1))
+    await open_today(world)
+    undone = (await record_launch()).json()["id"]
+    await undo(undone)
+
+    for launch_id in ("other-winch", "yesterday", undone, ""):
+        assert_refused(await add_repair(launch_id=launch_id), 404, "Launch not found")
+    assert await count_repairs(world) == 0
+
+
+@pytest.mark.asyncio
+async def test_repairs_are_refused_outside_the_day(world):
+    assert_refused(await add_repair(), 409, "Today's inspection has not been signed yet.")
+    await take("inspection", INSPECTION)
+    await take("finish", {"hours": 400})
+    assert_refused(await add_repair(), 409, "The day has already been finished.")
+
+    assert await count_repairs(world) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    {"text": ""}, {"text": " \n"}, {"text": "x" * 1001}, {"launch_id": ...}, {"id": ...}, {"id": "a/b"},
+    {"signing_as": ...}, {"signing_as": "driver"},
+], ids=["empty", "blank", "too-long", "no-launch-id", "no-id", "not-a-uuid", "no-role", "wrong-role"])
+async def test_a_repair_needs_an_id_and_text_and_says_who_the_caller_was(body, world):
+    await open_today(world)
+    body = {"id": str(uuid4()), "text": "Rope", "launch_id": None, "signing_as": None} | body
+    body = {name: value for name, value in body.items() if value is not ...}
+
+    assert (await call("POST", "/winches/1/repairs", json=body)).status_code == 422
+    assert await count_repairs(world) == 0
 
 
 # --- Export ---
@@ -1000,7 +1106,8 @@ def test_the_api_has_only_these_endpoints():
         "POST /winches/{winch_id}/launches",
         "DELETE /winches/{winch_id}/launches/{launch_id}",
         "POST /winches/{winch_id}/remarks",
-        "POST /winches/{winch_id}/launches/{launch_id}/repairs",
+        "POST /winches/{winch_id}/repairs",
+        "GET /winches/{winch_id}/repairs/{repair_id}",
         "GET /health",
         "POST /dev/reset-testvgs",
     }
