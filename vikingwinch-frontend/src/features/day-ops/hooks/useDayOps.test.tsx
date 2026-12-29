@@ -261,6 +261,39 @@ describe('useDayOps', () => {
         });
     });
 
+    it('takes a deleted repair off the day without loading it again', async () => {
+        vi.mocked(getToday).mockResolvedValue(makeToday({repairs: [makeRepair('a'), makeRepair('b')]}));
+        const day = await renderDay();
+
+        await act(async () => {
+            expect(await day.current.removeRepair('a', async () => {})).toBeNull();
+        });
+
+        expect(day.current.today?.repairs).toEqual([makeRepair('b')]);
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('does not bring a deleted repair back with a load or a step that was sent before it', async () => {
+        const listed = makeToday({repairs: [makeRepair('a')]});
+        vi.mocked(getToday).mockResolvedValue(listed);
+        const day = await renderDay();
+        const load = deferred<Today>();
+        const step = deferred<Today>();
+        vi.mocked(postCableCheck).mockReturnValue(step.promise);
+        act(() => { void day.current.recordCableCheck(); });
+        await act(async () => { await day.current.removeRepair('a', async () => {}); });
+        await act(async () => step.resolve({...listed}));
+        expect(day.current.today?.repairs).toEqual([]);
+
+        vi.mocked(getToday).mockResolvedValue(listed);
+        await act(() => day.current.reload());
+        vi.mocked(getToday).mockReturnValueOnce(load.promise).mockResolvedValueOnce(makeToday());
+        act(() => { void day.current.reload(); });
+        await act(async () => { await day.current.removeRepair('a', async () => {}); });
+        await act(async () => load.resolve(listed));
+        expect(day.current.today?.repairs).toEqual([]);
+    });
+
     it('ignores a second tap while the first is being sent', async () => {
         const reply = deferred<Today>();
         vi.mocked(postFinish).mockReturnValue(reply.promise);

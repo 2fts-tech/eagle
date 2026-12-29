@@ -20,7 +20,7 @@ export const makeRemark = (id: string, overrides: Partial<Remark> = {}): Remark 
     ...overrides,
 });
 
-/** Signed by its worker only. */
+/** Added by Jones, who signed as the worker. */
 export const makeRepair = (id: string, overrides: Partial<Repair> = {}): Repair => ({
     id,
     text: 'New rope',
@@ -28,6 +28,7 @@ export const makeRepair = (id: string, overrides: Partial<Repair> = {}): Repair 
     added_at: '2026-09-16T10:10:00Z',
     worker: JONES,
     supervisor: null,
+    can_delete: true,
     ...overrides,
 });
 

@@ -4,7 +4,7 @@ import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
 import {postLaunchToDb, removeLaunchFromDb} from '../features/launch-ops/api/launchClient.ts';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
-import {postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
+import {deleteRepair, postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import {getInitials} from '../core/http/peopleClient.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
@@ -372,6 +372,33 @@ describe('WinchTab', () => {
         ]);
         expect(screen.queryByText('Late release')).not.toBeInTheDocument();
         expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('takes a deleted repair off the list without loading the day again', async () => {
+        await openTab(makeToday({repairs: [makeRepair('a', {text: 'New rope'})]}));
+        vi.mocked(deleteRepair).mockResolvedValue();
+        await pressReachable('Repairs');
+
+        await pressReachable('Delete');
+
+        expect(deleteRepair).toHaveBeenCalledExactlyOnceWith(1, 'a');
+        expect(screen.queryByText('New rope')).not.toBeInTheDocument();
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a repair that someone else signed just before it was deleted, and says why', async () => {
+        await openTab(makeToday({repairs: [makeRepair('a', {text: 'New rope'})]}));
+        const message = 'Someone else has signed this repair, so it cannot be deleted.';
+        vi.mocked(deleteRepair).mockRejectedValue(new ApiError(409, message));
+        vi.mocked(getToday).mockResolvedValue(makeToday({repairs: [makeRepair('a', {text: 'New rope', supervisor: BLOGGS, can_delete: false})]}));
+        await pressReachable('Repairs');
+
+        await pressReachable('Delete');
+
+        const repair = within(screen.getByRole('listitem'));
+        expect(repair.getByRole('alert')).toHaveTextContent(message);
+        expect(repair.getByText('Supervisor: Charlie Bloggs')).toBeInTheDocument();
+        expect(repair.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('still says that a repair was not saved when the pop-up was closed before the connection failed', async () => {

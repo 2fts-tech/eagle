@@ -85,6 +85,9 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const saveRepair = useCallback((request: () => Promise<Repair>) => saveChange(request,
         (day, repair) => ({ ...day, repairs: withAdded(day.repairs, repair) })), [saveChange]);
 
+    const removeRepair = useCallback((repairId: string, request: () => Promise<void>) => saveChange(request,
+        day => ({ ...day, repairs: day.repairs.filter(({ id }) => id !== repairId) })), [saveChange]);
+
     const takeStep = useCallback(async (send: () => Promise<Today>) => {
         // The ref is set at once, so it catches a second tap that lands before React re-renders.
         if (saving.current) return false;
@@ -130,12 +133,13 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         saveLaunch,
         saveRemark,
         saveRepair,
+        removeRepair,
         signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
         recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn)),
         changeTrainee,
         recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
         finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
-    }), [today, loadError, reload, isSaving, actionError, saveLaunch, saveRemark, saveRepair, takeStep, changeTrainee, winchId]);
+    }), [today, loadError, reload, isSaving, actionError, saveLaunch, saveRemark, saveRepair, removeRepair, takeStep, changeTrainee, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>

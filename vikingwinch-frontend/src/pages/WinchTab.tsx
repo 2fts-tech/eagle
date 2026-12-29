@@ -12,7 +12,7 @@ import {LaunchOpsProvider} from '../features/launch-ops/providers/LaunchOpsProvi
 import {useLaunchOps} from '../features/launch-ops/hooks/useLaunchOps.ts';
 import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
-import {postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
+import {deleteRepair, postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
 import {RemarksPanel} from '../features/remarks-repairs/components/RemarksPanel.tsx';
 import {RepairsPanel} from '../features/remarks-repairs/components/RepairsPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
@@ -32,7 +32,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {launches, derived, pendingDrums} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {isSaving, actionError, saveRemark, saveRepair, signInspection, changeTrainee, recordCableCheck} = useDayOps();
+    const {isSaving, actionError, saveRemark, saveRepair, removeRepair, signInspection, changeTrainee, recordCableCheck} = useDayOps();
 
     switch (today.stage) {
         case 'inspection':
@@ -64,6 +64,7 @@ const StageScreen = ({today}: { today: Today }) => {
                             pendingDrums={pendingDrums}
                             repairs={today.repairs}
                             onSave={repair => saveRepair(() => postRepair(winchId, repair))}
+                            onDelete={id => removeRepair(id, () => deleteRepair(winchId, id))}
                         />
                     </Stack>
                     {/* Finish Day fills the row when it is the only one in it. */}

@@ -9,7 +9,7 @@ export interface DayOpsContextType {
     reload: () => Promise<void>;
     /** True while a step is being sent. Another one is ignored until then. */
     isSaving: boolean;
-    /** Why the last step, launch, undo, remark or repair was not saved. */
+    /** Why the last step, launch, undo, remark or repair was not saved, or a repair not deleted. */
     actionError: string | null;
     clearActionError: () => void;
     /** Sends a launch or an undo. Never throws. A failure is in `actionError`, and a refusal loads the day again. */
@@ -18,6 +18,8 @@ export interface DayOpsContextType {
     saveRemark: (request: () => Promise<Remark>) => Promise<string | null>;
     /** The same for a repair. */
     saveRepair: (request: () => Promise<Repair>) => Promise<string | null>;
+    /** Sends the request that deletes this repair and takes it off the day on the screen. Resolves like `saveRemark`. */
+    removeRepair: (repairId: string, request: () => Promise<void>) => Promise<string | null>;
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;

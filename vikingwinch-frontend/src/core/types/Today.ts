@@ -25,7 +25,10 @@ export type NewRemark = Omit<Remark, 'added_at'>;
 export type RepairRole = 'worker' | 'supervisor';
 
 /** A role is null until someone signs as it. */
-export interface Repair extends Remark, Record<RepairRole, Person | null> {}
+export interface Repair extends Remark, Record<RepairRole, Person | null> {
+    /** Whether this operator can, as of the last load. */
+    can_delete: boolean;
+}
 
 /** `signing_as` is what the operator did, if anything. It counts as their signature. */
 export type NewRepair = NewRemark & { signing_as: RepairRole | null };

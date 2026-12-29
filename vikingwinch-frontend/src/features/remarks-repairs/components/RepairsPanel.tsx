@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Button, Typography} from '@mui/material';
+import {Alert, Button, Typography} from '@mui/material';
 import type {DrumLaunches, DrumPosition, NewRepair, Repair, RepairRole} from '../../../core/types';
 import {ChoiceToggle} from './ChoiceToggle';
 import {EntryForm} from './EntryForm.tsx';
@@ -12,13 +12,46 @@ interface RepairsPanelProps {
     pendingDrums: Record<DrumPosition, boolean>;
     repairs: Repair[];
     onSave: (repair: NewRepair) => Promise<string | null>;
+    /** Never throws. Resolves to why the repair was not deleted, or null. */
+    onDelete: (repairId: string) => Promise<string | null>;
 }
 
 type RoleChoice = RepairRole | 'neither';
 
 const ROLE_CHOICES: [RoleChoice, string][] = [['worker', 'Worker'], ['supervisor', 'Supervisor'], ['neither', 'Neither']];
 
-export const RepairsPanel = ({launches, pendingDrums, repairs, onSave}: RepairsPanelProps) => {
+interface SignaturesProps {
+    repair: Repair;
+    onDelete: () => Promise<string | null>;
+}
+
+/** Who has signed a repair, and a way to delete it. */
+const Signatures = ({repair: {worker, supervisor, can_delete}, onDelete}: SignaturesProps) => {
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const handleDelete = async () => {
+        setError(null);
+        setIsDeleting(true);
+        setError(await onDelete());
+        setIsDeleting(false);
+    };
+
+    return (
+        <>
+            <Typography variant="body2">Worker: {worker?.name ?? 'Not signed yet'}</Typography>
+            <Typography variant="body2">Supervisor: {supervisor?.name ?? 'Not signed yet'}</Typography>
+            {error && <Alert severity="error" sx={{mt: 1}}>{error}</Alert>}
+            {can_delete && (
+                <Button color="error" disabled={isDeleting} onClick={handleDelete} sx={{textTransform: 'none', px: 0}}>
+                    {isDeleting ? 'Deleting...' : 'Delete'}
+                </Button>
+            )}
+        </>
+    );
+};
+
+export const RepairsPanel = ({launches, pendingDrums, repairs, onSave, onDelete}: RepairsPanelProps) => {
     const [isOpen, setIsOpen] = useState(false);
     // Never chosen for the operator, because worker and supervisor each count as a signature.
     const [role, setRole] = useState<RoleChoice | null>(null);
@@ -52,12 +85,7 @@ export const RepairsPanel = ({launches, pendingDrums, repairs, onSave}: RepairsP
                     )}
                 </EntryForm>
                 <EntryList title="Today's repairs" launches={launches} entries={repairs}>
-                    {({worker, supervisor}) => (
-                        <>
-                            <Typography variant="body2">Worker: {worker?.name ?? 'Not signed yet'}</Typography>
-                            <Typography variant="body2">Supervisor: {supervisor?.name ?? 'Not signed yet'}</Typography>
-                        </>
-                    )}
+                    {repair => <Signatures repair={repair} onDelete={() => onDelete(repair.id)}/>}
                 </EntryList>
             </PopUp>
         </>
