@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime
 
@@ -12,8 +12,7 @@ from domain.launch.schema import LaunchView
 from domain.remark.schema import RemarkView
 from domain.repair.schema import RepairView
 from domain.repositories import Repos
-from domain.user.schema import Person
-from domain.winch.entities import Winch
+from domain.user.people import find_people
 from domain.winch.schema import (
     BroughtForward,
     DrumNumbers,
@@ -25,17 +24,6 @@ from domain.winch.schema import (
     TodayLaunches,
     WinchExport,
 )
-
-
-async def find_people(
-    repos: Repos, winch: Winch, service_nos: Iterable[str | None]
-) -> Callable[[str | None], Person | None]:
-    """Look up the people a winch's records name. Anyone who has left its squadron is named by service number."""
-    users = await repos.users.list_by_service_no([service_no for service_no in service_nos if service_no])
-    names = {user.service_no: user.name for user in users if user.squadron_id == winch.squadron_id}
-    return lambda service_no: (
-        Person(service_no=service_no, name=names.get(service_no, service_no)) if service_no else None
-    )
 
 
 class WinchService:
@@ -57,7 +45,7 @@ class WinchService:
         inspection, cable_check, finish = progress.inspection, progress.cable_check, progress.finish
         sign_ons = day.sign_ons if day else []
         launches = day.launches if day else []
-        person = await find_people(repos, winch, [
+        person = await find_people(repos, winch.squadron_id, [
             inspection and inspection.service_no,
             cable_check and cable_check.service_no,
             *(sign_on.service_no for sign_on in sign_ons),
@@ -109,7 +97,7 @@ class WinchService:
         progress = DayProgress(day)
         sign_on = progress.sign_on
         repairs = await repos.repairs.list_for_day(winch_id, today) if day else []
-        person = await find_people(repos, winch, [
+        person = await find_people(repos, winch.squadron_id, [
             sign_on and sign_on.service_no,
             *(service_no for repair in repairs for service_no in repair.signers),
         ])

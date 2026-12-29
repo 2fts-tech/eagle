@@ -51,6 +51,7 @@ source_modules =
     domain.*.service
     domain.*.entities
     domain.user.identity
+    domain.user.people
     core
 forbidden_modules =
     domain.*.router

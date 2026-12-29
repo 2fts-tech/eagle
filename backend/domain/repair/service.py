@@ -11,8 +11,8 @@ from domain.day_log.entities import DayProgress, Step
 from domain.repair.entities import Repair, Role
 from domain.repair.schema import RepairCreate, RepairDetail, RepairLaunch, RepairView
 from domain.repositories import Repos
+from domain.user.people import find_people
 from domain.winch.entities import Winch
-from domain.winch.service import find_people
 
 
 class RepairService:
@@ -61,7 +61,7 @@ class RepairService:
         repair = await self._find(repos, winch, repair_id)
         day = await repos.days.get(winch.id, repair.day)
         launch = next((launch for launch in day.launches if launch.id == repair.launch_id), None)
-        person = await find_people(repos, winch, [repair.added_by, *repair.signers])
+        person = await find_people(repos, winch.squadron_id, [repair.added_by, *repair.signers])
         return RepairDetail.of(
             repair,
             person,
@@ -106,4 +106,4 @@ class RepairService:
         return view
 
     async def _view(self, repos: Repos, winch: Winch, repair: Repair) -> RepairView:
-        return RepairView.of(repair, await find_people(repos, winch, repair.signers))
+        return RepairView.of(repair, await find_people(repos, winch.squadron_id, repair.signers))
