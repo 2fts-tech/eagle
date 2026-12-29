@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Inspection, Remark, Today } from '../../../core/types';
+import type { Inspection, Remark, Repair, Today } from '../../../core/types';
 import { ApiError } from '../../../core/http/fetchClient';
 import { getToday, postCableCheck, postFinish, postInspection, postSignOn } from '../api/dayOpsClient';
 import { useSessionIdentity } from '../../../app/hooks/useSessionIdentity';
 import { DayOpsContext } from '../hooks/useDayOps';
+
+/** A load can list a remark or a repair before the reply to it arrives. */
+const withAdded = <Entry extends { id: string }>(entries: Entry[], added: Entry) =>
+    entries.some(({ id }) => id === added.id) ? entries : [...entries, added];
 
 export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { winchId, operatorSn } = useSessionIdentity();
@@ -24,7 +28,7 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             do {
                 savedBefore = savesMade.current;
                 loaded = await getToday(winchId);
-                // A launch, an undo or a remark saved meanwhile may be missing from this reply, so ask again.
+                // Anything else saved meanwhile may be missing from this reply, so ask again.
             } while (savedBefore !== savesMade.current);
             if (load === latestLoad.current) setToday(loaded);
         } catch (err) {
@@ -60,20 +64,26 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
     }, [handleFailure]);
 
-    const saveRemark = useCallback(async (request: () => Promise<Remark>) => {
+    /** Sends a change and makes it to the day on the screen. Resolves to why it was not saved, or null. */
+    const saveChange = useCallback(async <Reply,>(
+        request: () => Promise<Reply>, change: (day: Today, reply: Reply) => Today,
+    ) => {
         setActionError(null);
         try {
-            const remark = await request();
+            const reply = await request();
             savesMade.current++;
-            // A load can list a remark before the reply to the remark itself arrives.
-            setToday(previous => previous && !previous.remarks.some(listed => listed.id === remark.id)
-                ? { ...previous, remarks: [...previous.remarks, remark] }
-                : previous);
+            setToday(previous => previous && change(previous, reply));
             return null;
         } catch (err) {
             return handleFailure(err);
         }
     }, [handleFailure]);
+
+    const saveRemark = useCallback((request: () => Promise<Remark>) => saveChange(request,
+        (day, remark) => ({ ...day, remarks: withAdded(day.remarks, remark) })), [saveChange]);
+
+    const saveRepair = useCallback((request: () => Promise<Repair>) => saveChange(request,
+        (day, repair) => ({ ...day, repairs: withAdded(day.repairs, repair) })), [saveChange]);
 
     const takeStep = useCallback(async (send: () => Promise<Today>) => {
         // The ref is set at once, so it catches a second tap that lands before React re-renders.
@@ -84,12 +94,12 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const savedBefore = savesMade.current;
         try {
             const next = await send();
-            // A launch, an undo or a remark saved meanwhile may be missing from this reply, so keep the lists that have it.
+            // Anything else saved meanwhile may be missing from this reply, so keep the lists that have it.
             const keepLists = savedBefore !== savesMade.current;
             latestLoad.current++; // a load sent earlier is now out of date
             setLoadError(null);
             setToday(previous => keepLists && previous?.stage === next.stage && previous.day === next.day
-                ? { ...next, launches: previous.launches, remarks: previous.remarks }
+                ? { ...next, launches: previous.launches, remarks: previous.remarks, repairs: previous.repairs }
                 : next);
             return true;
         } catch (err) {
@@ -119,12 +129,13 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearActionError: () => setActionError(null),
         saveLaunch,
         saveRemark,
+        saveRepair,
         signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
         recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn)),
         changeTrainee,
         recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
         finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
-    }), [today, loadError, reload, isSaving, actionError, saveLaunch, saveRemark, takeStep, changeTrainee, winchId]);
+    }), [today, loadError, reload, isSaving, actionError, saveLaunch, saveRemark, saveRepair, takeStep, changeTrainee, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>

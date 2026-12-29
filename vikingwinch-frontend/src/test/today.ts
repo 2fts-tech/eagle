@@ -1,4 +1,4 @@
-import type {Launch, Person, Remark, Today} from '../core/types';
+import type {Launch, Person, Remark, Repair, Today} from '../core/types';
 
 export const JONES: Person = {service_no: 'OP1', name: 'Geronimo Jones'};
 export const BLOGGS: Person = {service_no: 'OP2', name: 'Charlie Bloggs'};
@@ -20,6 +20,17 @@ export const makeRemark = (id: string, overrides: Partial<Remark> = {}): Remark 
     ...overrides,
 });
 
+/** Signed by its worker only. */
+export const makeRepair = (id: string, overrides: Partial<Repair> = {}): Repair => ({
+    id,
+    text: 'New rope',
+    launch_id: null,
+    added_at: '2026-09-16T10:10:00Z',
+    worker: JONES,
+    supervisor: null,
+    ...overrides,
+});
+
 /** Winch 1 on a day that Jones has inspected, signed on to and cable checked. */
 export const makeToday = (overrides: Partial<Today> = {}): Today => ({
     winch: {id: 1, registration: 'W1'},
@@ -32,5 +43,6 @@ export const makeToday = (overrides: Partial<Today> = {}): Today => ({
     signed_on: {operator: JONES, trainee_sn: null},
     launches: {left: [], right: []},
     remarks: [],
+    repairs: [],
     ...overrides,
 });

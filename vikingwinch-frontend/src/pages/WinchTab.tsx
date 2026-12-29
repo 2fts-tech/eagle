@@ -12,7 +12,9 @@ import {LaunchOpsProvider} from '../features/launch-ops/providers/LaunchOpsProvi
 import {useLaunchOps} from '../features/launch-ops/hooks/useLaunchOps.ts';
 import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
+import {postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
 import {RemarksPanel} from '../features/remarks-repairs/components/RemarksPanel.tsx';
+import {RepairsPanel} from '../features/remarks-repairs/components/RepairsPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
 import {TraineePanel} from '../features/trainee-ops/components/TraineePanel.tsx';
@@ -30,7 +32,7 @@ const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
     const {launches, derived, pendingDrums} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {isSaving, actionError, saveRemark, signInspection, changeTrainee, recordCableCheck} = useDayOps();
+    const {isSaving, actionError, saveRemark, saveRepair, signInspection, changeTrainee, recordCableCheck} = useDayOps();
 
     switch (today.stage) {
         case 'inspection':
@@ -50,12 +52,20 @@ const StageScreen = ({today}: { today: Today }) => {
                     isSigningCableCheck={isSaving}
                     onSignCableCheck={recordCableCheck}
                 >
-                    <RemarksPanel
-                        launches={launches}
-                        pendingDrums={pendingDrums}
-                        remarks={today.remarks}
-                        onSave={remark => saveRemark(() => postRemark(winchId, remark))}
-                    />
+                    <Stack direction="row" spacing={2}>
+                        <RemarksPanel
+                            launches={launches}
+                            pendingDrums={pendingDrums}
+                            remarks={today.remarks}
+                            onSave={remark => saveRemark(() => postRemark(winchId, remark))}
+                        />
+                        <RepairsPanel
+                            launches={launches}
+                            pendingDrums={pendingDrums}
+                            repairs={today.repairs}
+                            onSave={repair => saveRepair(() => postRepair(winchId, repair))}
+                        />
+                    </Stack>
                     {/* Finish Day fills the row when it is the only one in it. */}
                     <Stack direction="row" spacing={2}>
                         <TraineePanel

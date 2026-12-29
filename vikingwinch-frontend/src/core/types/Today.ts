@@ -22,6 +22,14 @@ export interface Remark {
 /** The app makes the ID, so that the server knows a remark that is sent again. */
 export type NewRemark = Omit<Remark, 'added_at'>;
 
+export type RepairRole = 'worker' | 'supervisor';
+
+/** A role is null until someone signs as it. */
+export interface Repair extends Remark, Record<RepairRole, Person | null> {}
+
+/** `signing_as` is what the operator did, if anything. It counts as their signature. */
+export type NewRepair = NewRemark & { signing_as: RepairRole | null };
+
 export interface DrumLaunches {
     left: Launch[];
     right: Launch[];
@@ -60,4 +68,6 @@ export interface Today {
     launches: DrumLaunches;
     /** In the order they were added. */
     remarks: Remark[];
+    /** In the order they were added. */
+    repairs: Repair[];
 }

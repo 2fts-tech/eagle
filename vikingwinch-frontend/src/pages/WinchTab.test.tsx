@@ -4,12 +4,13 @@ import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
 import {postLaunchToDb, removeLaunchFromDb} from '../features/launch-ops/api/launchClient.ts';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
+import {postRepair} from '../features/remarks-repairs/api/repairsClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import {getInitials} from '../core/http/peopleClient.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
 import type {Launch, Stage, Today} from '../core/types';
 import {deferred} from '../test/deferred';
-import {BLOGGS, JONES, makeLaunch, makeRemark, makeToday} from '../test/today';
+import {BLOGGS, JONES, makeLaunch, makeRemark, makeRepair, makeToday} from '../test/today';
 
 vi.mock('../features/day-ops/api/dayOpsClient.ts');
 vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
@@ -17,6 +18,7 @@ vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
     removeLaunchFromDb: vi.fn(),
 }));
 vi.mock('../features/remarks-repairs/api/remarksClient.ts');
+vi.mock('../features/remarks-repairs/api/repairsClient.ts');
 vi.mock('../core/http/peopleClient.ts');
 vi.mock('../app/utils/exportLog.ts', () => ({exportLog: vi.fn()}));
 
@@ -338,6 +340,55 @@ describe('WinchTab', () => {
         expect(listed()).toEqual(['Windy']);
     });
 
+    /** Opens the pop-up and fills in a repair that the operator only writes down. */
+    const writeRepair = async (text: string) => {
+        await pressReachable('Repairs');
+        fireEvent.change(screen.getByPlaceholderText('What was repaired?'), {target: {value: text}});
+        await pressReachable('Neither');
+    };
+
+    it('lists a saved repair without loading the day again, and keeps it when its launch is undone', async () => {
+        await openTab(makeToday({
+            launches: {left: [makeLaunch('1')], right: []},
+            remarks: [makeRemark('m', {text: 'Late release', launch_id: '1'})],
+            repairs: [makeRepair('a', {text: 'New shackle'})],
+        }));
+        vi.mocked(postRepair).mockResolvedValue(makeRepair('b', {text: 'New rope', launch_id: '1'}));
+        await writeRepair('New rope');
+
+        await pressReachable('Add Repair');
+
+        const repairs = () => within(screen.getByRole('list', {name: "Today's repairs", hidden: true}))
+            .getAllByRole('listitem', {hidden: true}).map(item => item.textContent);
+        expect(postRepair).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({text: 'New rope', launch_id: '1', signing_as: null}));
+        expect(repairs()).toEqual([
+            expect.stringMatching(/^Left drum, launch 1 .*New rope/), expect.stringMatching(/^No launch .*New shackle/),
+        ]);
+
+        await press('− Undo Left');
+
+        expect(repairs()).toEqual([
+            expect.stringMatching(/^No launch .*New rope/), expect.stringMatching(/^No launch .*New shackle/),
+        ]);
+        expect(screen.queryByText('Late release')).not.toBeInTheDocument();
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('still says that a repair was not saved when the pop-up was closed before the connection failed', async () => {
+        await openTab(makeToday({launches: {left: [makeLaunch('1')], right: []}}));
+        const reply = deferred<never>();
+        vi.mocked(postRepair).mockReturnValue(reply.promise);
+        await writeRepair('New rope');
+        await pressReachable('Add Repair');
+        await pressReachable('Close');
+
+        await act(async () => reply.reject(new TypeError('Failed to fetch')));
+
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
+            'The server could not be reached, so this may not have been saved.',
+        ));
+    });
+
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
         await openTab(makeToday({inspection_hours: 50}));
         await pressReachable('Finish Day');
@@ -436,13 +487,17 @@ describe('WinchTab', () => {
         expectScreen('sign_on');
     });
 
-    it('has the trainee button beside the one that finishes the day', async () => {
+    it('has remarks and repairs side by side, above the trainee and finishing the day', async () => {
         await openTab(makeToday());
 
-        const row = screen.getByRole('button', {name: 'Finish Day'}).parentElement!;
+        const row = (name: string) => screen.getByRole('button', {name}).parentElement!;
+        const buttons = (name: string) => within(row(name)).getAllByRole('button').map(button => button.textContent);
 
-        expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual(['Trainee', 'Finish Day']);
-        expect(row).toHaveStyle({flexDirection: 'row'});
+        expect(buttons('Repairs')).toEqual(['Remarks', 'Repairs']);
+        expect(buttons('Finish Day')).toEqual(['Trainee', 'Finish Day']);
+        expect(row('Repairs')).toHaveStyle({flexDirection: 'row'});
+        expect(row('Finish Day')).toHaveStyle({flexDirection: 'row'});
+        expect(row('Repairs').nextElementSibling).toBe(row('Finish Day'));
     });
 
     it('adds and removes a trainee after signing on, and the operator drives again', async () => {

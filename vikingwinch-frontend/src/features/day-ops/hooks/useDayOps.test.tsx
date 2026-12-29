@@ -6,9 +6,9 @@ import {DayOpsProvider} from '../providers/DayOpsProvider';
 import {SessionIdentityProvider} from '../../../app/providers/SessionIdentityProvider';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../api/dayOpsClient';
 import {ApiError} from '../../../core/http/fetchClient';
-import type {Today} from '../../../core/types';
+import type {Remark, Repair, Today} from '../../../core/types';
 import {deferred} from '../../../test/deferred';
-import {BLOGGS, JONES, makeRemark, makeToday} from '../../../test/today';
+import {BLOGGS, JONES, makeRemark, makeRepair, makeToday} from '../../../test/today';
 
 vi.mock('../api/dayOpsClient');
 
@@ -180,7 +180,7 @@ describe('useDayOps', () => {
     it.each([
         ['a refusal', new ApiError(409, 'Too late'), 'Too late', NOON],
         ['a lost connection', new TypeError('Failed to fetch'), 'The server could not be reached, so this may not have been saved.', MORNING],
-    ])('deals with %s of a launch or a remark in the same way', async (_name, error, message, today) => {
+    ])('deals with %s of a launch, a remark or a repair in the same way', async (_name, error, message, today) => {
         const day = await renderDay();
         vi.mocked(getToday).mockResolvedValue(NOON);
 
@@ -194,56 +194,71 @@ describe('useDayOps', () => {
         });
 
         expect(day.current).toMatchObject({actionError: message, today});
+
+        act(() => day.current.clearActionError());
+        await act(async () => {
+            expect(await day.current.saveRepair(() => Promise.reject(error))).toBe(message);
+        });
+
+        expect(day.current).toMatchObject({actionError: message, today});
     });
 
-    const OLD = makeRemark('old');
-    const NEW = makeRemark('new');
+    describe.each([
+        {
+            list: 'remarks' as const, OLD: makeRemark('old'), NEW: makeRemark('new'),
+            save: (day: Day, saved: Remark) => day.saveRemark(async () => saved),
+        },
+        {
+            list: 'repairs' as const, OLD: makeRepair('old'), NEW: makeRepair('new'),
+            save: (day: Day, saved: Remark) => day.saveRepair(async () => saved as Repair),
+        },
+    ])('the $list of the day', ({list, OLD, NEW, save}) => {
+        it('adds a saved one to the day without loading it again, and leaves the launch lists alone', async () => {
+            const before = makeToday({[list]: [OLD]});
+            vi.mocked(getToday).mockResolvedValue(before);
+            const day = await renderDay();
 
-    it('adds a saved remark to the day without loading it again, and leaves the launch lists alone', async () => {
-        const before = makeToday({remarks: [OLD]});
-        vi.mocked(getToday).mockResolvedValue(before);
-        const day = await renderDay();
+            await act(async () => { await save(day.current, NEW); });
 
-        await act(async () => { await day.current.saveRemark(async () => NEW); });
+            expect(day.current.today?.[list]).toEqual([OLD, NEW]);
+            expect(day.current.today?.launches).toBe(before.launches);
+            expect(getToday).toHaveBeenCalledOnce();
+        });
 
-        expect(day.current.today?.remarks).toEqual([OLD, NEW]);
-        expect(day.current.today?.launches).toBe(before.launches);
-        expect(getToday).toHaveBeenCalledOnce();
-    });
+        it('shows one once when a load listed it before its own reply came', async () => {
+            vi.mocked(getToday).mockResolvedValue(makeToday({[list]: [OLD, NEW]}));
+            const day = await renderDay();
 
-    it('shows a remark once when a load listed it before its own reply came', async () => {
-        vi.mocked(getToday).mockResolvedValue(makeToday({remarks: [OLD, NEW]}));
-        const day = await renderDay();
+            await act(async () => { await save(day.current, {...NEW}); });
 
-        await act(async () => { await day.current.saveRemark(async () => ({...NEW})); });
+            expect(day.current.today?.[list]).toEqual([OLD, NEW]);
+        });
 
-        expect(day.current.today?.remarks).toEqual([OLD, NEW]);
-    });
+        it('loads again when one is saved during a load, as the load may have missed it', async () => {
+            const day = await renderDay();
+            const older = deferred<Today>();
+            vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(makeToday({[list]: [NEW]}));
+            act(() => { void day.current.reload(); });
 
-    it('loads again when a remark is saved during a load, as the load may have missed it', async () => {
-        const day = await renderDay();
-        const older = deferred<Today>();
-        vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(makeToday({remarks: [NEW]}));
-        act(() => { void day.current.reload(); });
+            await act(async () => { await save(day.current, NEW); });
+            await act(async () => older.resolve(NOON));
 
-        await act(async () => { await day.current.saveRemark(async () => NEW); });
-        await act(async () => older.resolve(NOON));
+            expect(day.current.today?.[list]).toEqual([NEW]);
+            expect(getToday).toHaveBeenCalledTimes(3);
+        });
 
-        expect(day.current.today?.remarks).toEqual([NEW]);
-        expect(getToday).toHaveBeenCalledTimes(3);
-    });
+        it('keeps one that was saved while a step was being sent, as the reply may have missed it', async () => {
+            vi.mocked(getToday).mockResolvedValue(NOON);
+            const reply = deferred<Today>();
+            vi.mocked(postCableCheck).mockReturnValue(reply.promise);
+            const day = await renderDay();
+            act(() => { void day.current.recordCableCheck(); });
 
-    it('keeps a remark that was saved while a step was being sent, as the reply may have missed it', async () => {
-        vi.mocked(getToday).mockResolvedValue(NOON);
-        const reply = deferred<Today>();
-        vi.mocked(postCableCheck).mockReturnValue(reply.promise);
-        const day = await renderDay();
-        act(() => { void day.current.recordCableCheck(); });
+            await act(async () => { await save(day.current, NEW); });
+            await act(async () => reply.resolve(makeToday()));
 
-        await act(async () => { await day.current.saveRemark(async () => NEW); });
-        await act(async () => reply.resolve(makeToday()));
-
-        expect(day.current.today?.remarks).toEqual([NEW]);
+            expect(day.current.today?.[list]).toEqual([NEW]);
+        });
     });
 
     it('ignores a second tap while the first is being sent', async () => {
