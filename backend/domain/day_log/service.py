@@ -101,6 +101,9 @@ class DayLogService:
         if payload.hours <= inspected:
             shown = str(inspected).removesuffix(".0")
             raise RuleViolation(f"Finish hours must be greater than the inspection's {shown}.")
+        repairs = await repos.repairs.list_for_day(winch.id, day.date)
+        if not all(repair.is_signed for repair in repairs):
+            raise Conflict("Every repair must be signed by its worker and its supervisor, or deleted, first.")
         await repos.days.save_finish(winch.id, now.date(), Finish(
             service_no=principal.operator_sn, timestamp=now, hours=payload.hours,
         ))

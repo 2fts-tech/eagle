@@ -49,6 +49,7 @@ flowchart LR
         day_log_s["DayLogService"]
         launch_s["LaunchService"]
         remark_s["RemarkService"]
+        repair_s["RepairService"]
         reset_s["ResetService"]
     end
     subgraph repositories["Repositories"]
@@ -57,17 +58,19 @@ flowchart LR
         squadron_r["squadrons"]
         day_r["days"]
         remark_r["remarks"]
+        repair_r["repairs"]
     end
 
     authz --> winch_r & user_r
     user_s --> user_r & squadron_r
     home_s --> winch_r & day_r
-    winch_s --> user_r & day_r & remark_r
-    day_log_s --> winch_r & user_r & day_r
+    winch_s --> user_r & day_r & remark_r & repair_r
+    day_log_s --> winch_r & user_r & day_r & repair_r
     day_log_s --> winch_s
-    launch_s --> winch_r & day_r & remark_r
+    launch_s --> winch_r & day_r & remark_r & repair_r
     remark_s --> day_r & remark_r
-    reset_s --> winch_r & day_r & remark_r
+    repair_s --> user_r & day_r & repair_r
+    reset_s --> winch_r & day_r & remark_r & repair_r
 ```
 
 A day's launches are part of its record, so launches have no repository of their own.
@@ -82,17 +85,20 @@ the reads for that reply are left out too.
 |---|---|---|
 | `GET /home` | `HomeService.get` | `winches`, `days` |
 | `GET /people/{service_no}` | `UserService.initials` | `users` |
-| `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users`, `remarks` |
+| `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users`, `remarks`, `repairs` |
 | `GET /winches/{winch_id}/export` | `WinchService.export` | `days`, `users`, `remarks` |
 | `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `days`, `winches` |
 | `POST /winches/{winch_id}/sign-on` | `DayLogService.sign_on` | `days`, `users` |
 | `POST /winches/{winch_id}/cable-check` | `DayLogService.sign_cable_check` | `days` |
-| `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `days`, `winches` |
+| `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `days`, `winches`, `repairs` |
 | `POST /winches/{winch_id}/launches` | `LaunchService.create_launch` | `days`, `winches` |
-| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `days`, `winches`, `remarks` |
+| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `days`, `winches`, `remarks`, `repairs` |
 | `POST /winches/{winch_id}/remarks` | `RemarkService.add` | `days`, `remarks` |
-| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | None. Answers 501 until #176 | None |
-| `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches`, `remarks` |
+| `POST /winches/{winch_id}/repairs` | `RepairService.add` | `days`, `repairs`, `users` |
+| `GET /winches/{winch_id}/repairs/{repair_id}` | `RepairService.get` | `days`, `repairs`, `users` |
+| `POST /winches/{winch_id}/repairs/{repair_id}/signatures` | `RepairService.sign` | `repairs`, `users` |
+| `DELETE /winches/{winch_id}/repairs/{repair_id}` | `RepairService.delete` | `repairs` |
+| `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches`, `remarks`, `repairs` |
 
 `GET /health` has no service. `main.py` answers it without using the database.
 
@@ -111,7 +117,8 @@ enforced cannot disagree.
 | `finished` | The day has been finished, for everyone |
 
 A request with wrong values gets 400 or 422. A request that no longer fits the
-day, such as a second inspection, gets 409, which means the app is out of date. A
+day, such as a second inspection, gets 409, which means the app is out of date. A finish
+while a repair needs a signature gets 409 too. A
 launch without a cable check or after the finish gets 400 (FR-020, FR-021).
 
 ## Packages

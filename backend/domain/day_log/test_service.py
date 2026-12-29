@@ -10,6 +10,7 @@ from core.principal import Principal
 from domain.day_log.entities import Day, Finish, Inspection, SignOn, Step
 from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
 from domain.day_log.service import DayLogService
+from domain.repair.entities import Repair
 from domain.user.entities import User
 from domain.winch.entities import Counters, Winch
 from domain.winch.service import WinchService
@@ -237,6 +238,22 @@ async def test_finish_hours_must_be_greater_than_the_inspections(inspected, fini
 
     await assert_refused(day_logs.finish(CALLER, 1, FinishCreate(hours=finished)), repos,
                          RuleViolation, HOURS_TOO_LOW.format(shown))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed", [{}, {"worker": Step(**BY_CALLER)}, {"supervisor": Step(**BY_CALLER)}],
+                         ids=["neither", "worker-only", "supervisor-only"])
+async def test_the_day_cannot_be_finished_while_a_repair_needs_a_signature(signed, repos, day_logs):
+    new = {"day": DATE, "text": "Rope", "launch_id": None, "added_by": "OP-A", "added_at": NOW}
+    done = Repair(id="done", **new, worker=Step(**BY_CALLER), supervisor=Step(**BY_ANOTHER))
+    repairs = [done, Repair(id="waiting", **new, **signed)]
+    repos.repairs.list_for_day.side_effect = lambda winch_id, day: {(1, DATE): repairs}[winch_id, day]
+
+    await assert_refused(day_logs.finish(CALLER, 1, FinishCreate(hours=101)), repos, Conflict,
+                         "Every repair must be signed by its worker and its supervisor, or deleted, first.")
+
+    repairs.pop()
+    assert await day_logs.finish(CALLER, 1, FinishCreate(hours=101)) == "today"
 
 
 # --- Drum corrections ---

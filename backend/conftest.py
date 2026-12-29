@@ -129,6 +129,10 @@ async def count_remarks(db: AsyncClient) -> int:
     return len([remark async for remark in db.collection_group("remarks").stream()])
 
 
+async def count_repairs(db: AsyncClient) -> int:
+    return len([repair async for repair in db.collection_group("repairs").stream()])
+
+
 # For service tests, which use no database
 
 

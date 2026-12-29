@@ -77,9 +77,13 @@ class LaunchService:
             raise Conflict("Only the latest launch on a drum can be undone, and this one no longer is.")
 
         remarks = await repos.remarks.list_for_day(winch.id, day.date)
+        repairs = await repos.repairs.list_for_day(winch.id, day.date)
         for remark in remarks:
             if remark.launch_id == launch.id:
                 await repos.remarks.delete(winch.id, remark.id)
+        for repair in repairs:
+            if repair.launch_id == launch.id:  # the work was still done, so it is kept
+                await repos.repairs.save(winch.id, replace(repair, launch_id=None))
         await repos.days.delete_launch(winch.id, day.date, launch.id)
         if not launch.is_burn:
             await repos.winches.save_counters(winch.id, replace(winch.counters, **{launch.drum: launch.number - 1}))

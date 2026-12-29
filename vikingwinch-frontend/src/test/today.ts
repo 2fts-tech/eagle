@@ -9,7 +9,6 @@ export const makeLaunch = (id: string, overrides: Partial<Launch> = {}): Launch 
     is_burn: false,
     launched_at: '2026-09-16T10:00:00Z',
     driver_sn: JONES.service_no,
-    repairs: [],
     ...overrides,
 });
 
