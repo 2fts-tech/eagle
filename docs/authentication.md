@@ -181,7 +181,7 @@ inside their own transaction, so the check and the work see the same data.
 
 Every endpoint under `/winches/{winch_id}` makes this check. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`. A new remark or repair does the same, and answers `404`. A repair is looked for only on that winch, and answers `404` too.
 
-Anyone who passes this check may add a repair, sign it as its worker or its supervisor, and delete it until both have signed. A signature is always the caller's own, and one person cannot sign as both. EAGLE does not know who is a supervisor until #130.
+Anyone who passes this check may add a repair, and sign one as its worker or its supervisor. Only the person who added a repair can delete it, and only while nobody else has signed it. Anyone else gets `403`. A signature is always the caller's own, and one person cannot sign as both. EAGLE does not know who is a supervisor until #130.
 
 ### Users
 
