@@ -227,6 +227,53 @@ async def test_a_remark_and_a_finish(new_world):
 
 
 @pytest.mark.asyncio
+async def test_a_repair_and_a_finish(new_world):
+    """No day may be finished with a signature missing, so one of the two has to be refused."""
+    for _ in range(REPEATS):
+        world = await new_world()
+        await world.open_day()
+
+        added, finished = await at_once(world.repair(), world.finish())
+
+        assert [isinstance(result, Conflict) for result in (added, finished)].count(True) == 1
+        _, day = await world.saved()
+        assert len(await world.saved_repairs()) == (1 if day.finish_day is None else 0)
+
+
+@pytest.mark.asyncio
+async def test_a_repair_and_an_undo_of_its_launch(new_world):
+    """No repair may be left on a launch that is gone."""
+    for _ in range(REPEATS):
+        world = await new_world()
+        await world.open_day()
+        launch = await world.launch()
+
+        added, undone = await at_once(world.repair(launch.id), world.undo(launch.id))
+
+        assert undone is None
+        assert isinstance(added, (RepairView, NotFound))
+        assert [repair.launch_id for repair in await world.saved_repairs()] == (
+            [None] if isinstance(added, RepairView) else []
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_signature_and_an_undo_of_the_launch(new_world):
+    """Both change the repair, and neither change may be lost."""
+    for _ in range(REPEATS):
+        world = await new_world()
+        await world.open_day()
+        launch = await world.launch()
+        repair = await world.repair(launch.id)
+
+        signed, undone = await at_once(world.sign(world.me, repair.id, "worker"), world.undo(launch.id))
+
+        assert (type(signed), undone) == (RepairView, None)
+        [saved] = await world.saved_repairs()
+        assert (saved.launch_id, saved.signers) == (None, [world.tag])
+
+
+@pytest.mark.asyncio
 async def test_two_people_signing_as_the_same_role(new_world):
     """The first one saved must not be overwritten."""
     for _ in range(REPEATS):

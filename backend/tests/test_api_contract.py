@@ -512,11 +512,25 @@ async def test_undoing_a_launch_deletes_its_remarks_and_no_others(world):
 
 
 @pytest.mark.asyncio
+async def test_undoing_a_launch_keeps_its_repairs_signed_or_not(world):
+    await open_today(world)
+    launch = (await record_launch()).json()["id"]
+    signed, unsigned = [(await add_repair(text, launch, "worker")).json() for text in ("Rope", "Shackle")]
+    sign_in("OP-A2")
+    signed = (await sign_repair(signed["id"], "supervisor")).json()
+
+    assert (await undo(launch)).status_code == 204
+
+    assert await todays_repairs() == [{**repair, "launch_id": None} for repair in (signed, unsigned)]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("fails", [(DayRepository, "delete_launch"), (WinchRepository, "save_counters")])
 async def test_an_undo_that_fails_deletes_nothing(fails, world):
     await open_today(world)
     launch = (await record_launch()).json()["id"]
     await add_remark("PLF", launch)
+    await add_repair("Rope", launch)
     before = (await call("GET", "/winches/1/today")).json()
 
     with patch.object(*fails, autospec=True, side_effect=RuntimeError("lost the database")):
@@ -524,6 +538,7 @@ async def test_an_undo_that_fails_deletes_nothing(fails, world):
 
     assert (await call("GET", "/winches/1/today")).json() == before
     assert (len(before["launches"]["left"]), len(before["remarks"])) == (1, 1)
+    assert before["repairs"][0]["launch_id"] == launch
     assert (await record_launch()).json()["number"] == 2
 
 
@@ -713,6 +728,23 @@ async def test_a_repair_can_be_deleted_until_both_have_signed(world):
     assert (response.status_code, response.content) == (204, b"")
     assert_refused(await delete_repair(kept), 409, "A repair that both people have signed cannot be deleted.")
     assert [repair["id"] for repair in await todays_repairs()] == [kept]
+
+
+@pytest.mark.asyncio
+async def test_the_day_can_be_finished_once_every_repair_is_signed_or_deleted(world):
+    await take("inspection", INSPECTION)
+    signed, deleted = [(await add_repair(signing_as="worker")).json()["id"] for _ in range(2)]
+    refused = "Every repair must be signed by its worker and its supervisor, or deleted, first."
+
+    assert_refused(await take("finish", {"hours": 400}), 409, refused)
+    await delete_repair(deleted)
+    assert_refused(await take("finish", {"hours": 400}), 409, refused)
+    sign_in("OP-A2")
+    await sign_repair(signed, "supervisor")
+    finished = await take("finish", {"hours": 400})
+
+    assert (finished.status_code, finished.json()["stage"]) == (200, "finished")
+    assert [repair["id"] for repair in finished.json()["repairs"]] == [signed]
 
 
 @pytest.mark.asyncio

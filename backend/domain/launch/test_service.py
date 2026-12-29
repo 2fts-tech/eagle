@@ -12,6 +12,7 @@ from domain.launch.entities import Launch
 from domain.launch.schema import LaunchCreate
 from domain.launch.service import LaunchService
 from domain.remark.entities import Remark
+from domain.repair.entities import Repair
 from domain.user.entities import User
 from domain.winch.entities import Counters, Winch
 
@@ -79,7 +80,20 @@ def saved_remarks(repos, **launch_ids: str | None) -> None:
     repos.remarks.list_for_day.side_effect = lambda winch_id, day: {(1, DATE): remarks}[winch_id, day]
 
 
+def saved_repairs(repos, **launch_ids: str | None) -> dict[str, Repair]:
+    """Repairs on that day, each given by its ID and the launch it is about. Those named signed are fully signed."""
+    step = Step(service_no="OP-A", timestamp=NOW)
+    repairs = {
+        repair_id: Repair(id=repair_id, day=DATE, text="Rope", launch_id=launch_id, added_by="OP-A", added_at=NOW,
+                          worker=step, supervisor=step if "signed" in repair_id else None)
+        for repair_id, launch_id in launch_ids.items()
+    }
+    repos.repairs.list_for_day.side_effect = lambda winch_id, day: {(1, DATE): list(repairs.values())}[winch_id, day]
+    return repairs
+
+
 def assert_nothing_saved(repos) -> None:
+    repos.repairs.save.assert_not_awaited()
     repos.remarks.delete.assert_not_awaited()
     repos.days.add_launch.assert_not_awaited()
     repos.days.delete_launch.assert_not_awaited()
@@ -178,6 +192,7 @@ async def test_a_change_checks_the_winch_then_reads_the_clock_and_writes_last(ch
     """The database refuses a read after a write. The clock is read late so that times are in the same order as numbers."""
     saved_day(repos, cable_check=CABLE_CHECK, launches=(saved("a", 1, "left", 7),))
     saved_remarks(repos, a="a")
+    saved_repairs(repos, a="a")
     calls = Mock()
     for name, repository in vars(repos).items():
         calls.attach_mock(repository, name)
@@ -248,6 +263,19 @@ async def test_undoing_a_launch_deletes_its_remarks_and_no_others(repos, launche
     await launches.undo(CALLER, 1, "b")
 
     assert repos.remarks.delete.await_args_list == [call(1, "mine"), call(1, "mine_too")]
+
+
+@pytest.mark.asyncio
+async def test_undoing_a_launch_keeps_its_repairs_without_a_launch(repos, launches):
+    saved_day(repos, launches=(saved("a", 1, "left", 6), saved("b", 2, "left", 7), saved("c", 3, "right", 500)))
+    repairs = saved_repairs(repos, mine="b", older="a", other_drum="c", general=None, mine_signed="b")
+
+    await launches.undo(CALLER, 1, "b")
+
+    assert repos.repairs.save.await_args_list == [
+        call(1, replace(repairs[repair_id], launch_id=None)) for repair_id in ("mine", "mine_signed")
+    ]
+    repos.repairs.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
