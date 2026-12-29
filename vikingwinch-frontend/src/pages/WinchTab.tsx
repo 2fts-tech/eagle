@@ -11,6 +11,7 @@ import {SkylogValues} from '../features/day-ops/components/SkylogValues';
 import {LaunchOpsProvider} from '../features/launch-ops/providers/LaunchOpsProvider.tsx';
 import {useLaunchOps} from '../features/launch-ops/hooks/useLaunchOps.ts';
 import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
+import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
 import {RemarksRepairsPanel} from '../features/remarks-repairs/components/RemarksRepairsPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
@@ -27,9 +28,9 @@ interface WinchTabProps {
 /** The screen for the stage the server says the day has reached. */
 const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
-    const {derived} = useLaunchOps();
+    const {launches, derived, pendingDrums} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {reload, isSaving, actionError, signInspection, changeTrainee, recordCableCheck} = useDayOps();
+    const {isSaving, actionError, saveRemark, signInspection, changeTrainee, recordCableCheck} = useDayOps();
 
     switch (today.stage) {
         case 'inspection':
@@ -49,7 +50,12 @@ const StageScreen = ({today}: { today: Today }) => {
                     isSigningCableCheck={isSaving}
                     onSignCableCheck={recordCableCheck}
                 >
-                    <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
+                    <RemarksRepairsPanel
+                        launches={launches}
+                        pendingDrums={pendingDrums}
+                        remarks={today.remarks}
+                        onSave={remark => saveRemark(() => postRemark(winchId, remark))}
+                    />
                     {/* Finish Day fills the row when it is the only one in it. */}
                     <Stack direction="row" spacing={2}>
                         <TraineePanel

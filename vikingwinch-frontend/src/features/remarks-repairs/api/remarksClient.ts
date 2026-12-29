@@ -1,4 +1,5 @@
 import {apiFetch} from '../../../core/http/fetchClient';
+import type {NewRemark, Remark} from '../../../core/types';
 
-export const postRemark = (winchId: number, launchId: string, text: string): Promise<void> =>
-    apiFetch<void>(`/winches/${winchId}/launches/${launchId}/remarks`, {method: 'POST', body: JSON.stringify({text})});
+export const postRemark = (winchId: number, remark: NewRemark): Promise<Remark> =>
+    apiFetch<Remark>(`/winches/${winchId}/remarks`, {method: 'POST', body: JSON.stringify(remark)});

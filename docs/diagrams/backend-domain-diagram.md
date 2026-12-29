@@ -48,6 +48,7 @@ flowchart LR
         winch_s["WinchService"]
         day_log_s["DayLogService"]
         launch_s["LaunchService"]
+        remark_s["RemarkService"]
         reset_s["ResetService"]
     end
     subgraph repositories["Repositories"]
@@ -55,16 +56,18 @@ flowchart LR
         user_r["users"]
         squadron_r["squadrons"]
         day_r["days"]
+        remark_r["remarks"]
     end
 
     authz --> winch_r & user_r
     user_s --> user_r & squadron_r
     home_s --> winch_r & day_r
-    winch_s --> user_r & day_r
+    winch_s --> user_r & day_r & remark_r
     day_log_s --> winch_r & user_r & day_r
     day_log_s --> winch_s
-    launch_s --> winch_r & day_r
-    reset_s --> winch_r & day_r
+    launch_s --> winch_r & day_r & remark_r
+    remark_s --> day_r & remark_r
+    reset_s --> winch_r & day_r & remark_r
 ```
 
 A day's launches are part of its record, so launches have no repository of their own.
@@ -79,17 +82,17 @@ the reads for that reply are left out too.
 |---|---|---|
 | `GET /home` | `HomeService.get` | `winches`, `days` |
 | `GET /people/{service_no}` | `UserService.initials` | `users` |
-| `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users` |
-| `GET /winches/{winch_id}/export` | `WinchService.export` | `days`, `users` |
+| `GET /winches/{winch_id}/today` | `WinchService.today` | `days`, `users`, `remarks` |
+| `GET /winches/{winch_id}/export` | `WinchService.export` | `days`, `users`, `remarks` |
 | `POST /winches/{winch_id}/inspection` | `DayLogService.sign_inspection` | `days`, `winches` |
 | `POST /winches/{winch_id}/sign-on` | `DayLogService.sign_on` | `days`, `users` |
 | `POST /winches/{winch_id}/cable-check` | `DayLogService.sign_cable_check` | `days` |
 | `POST /winches/{winch_id}/finish` | `DayLogService.finish` | `days`, `winches` |
 | `POST /winches/{winch_id}/launches` | `LaunchService.create_launch` | `days`, `winches` |
-| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `days`, `winches` |
-| `POST /winches/{winch_id}/launches/{launch_id}/remarks` | None. Answers 501 until #156 | None |
-| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | None. Answers 501 until #156 | None |
-| `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches` |
+| `DELETE /winches/{winch_id}/launches/{launch_id}` | `LaunchService.undo` | `days`, `winches`, `remarks` |
+| `POST /winches/{winch_id}/remarks` | `RemarkService.add` | `days`, `remarks` |
+| `POST /winches/{winch_id}/launches/{launch_id}/repairs` | None. Answers 501 until #176 | None |
+| `POST /dev/reset-testvgs` | `ResetService.reset` | `days`, `winches`, `remarks` |
 
 `GET /health` has no service. `main.py` answers it without using the database.
 

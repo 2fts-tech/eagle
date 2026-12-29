@@ -115,8 +115,5 @@ class DayLogService:
 
     def _require_under_way(self, day: Day | None) -> DayProgress:
         progress = DayProgress(day)
-        if not progress.inspection:
-            raise Conflict("Today's inspection has not been signed yet.")
-        if progress.finish:
-            raise Conflict("The day has already been finished.")
+        progress.require_under_way()
         return progress

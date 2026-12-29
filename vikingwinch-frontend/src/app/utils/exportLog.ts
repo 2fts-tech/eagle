@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import {saveAs} from 'file-saver';
 import winchLogTemplateUrl from '../../assets/winch_log.xltx?url';
+import {ukTime} from '../../core/ukTime';
 import {getExport} from '../../features/winch-ops/api/winchClient.ts';
 
 const CELLS = {
@@ -19,13 +20,6 @@ const MAX_SIGN_ONS = 5;
 const TRAINEE_ROW_HEIGHT = 3 * 12.8; // a line for each name, and one more for a name too long for its own
 const FIRST_SHEET_ROWS = 15;
 const OTHER_SHEET_ROWS = 20;
-
-const ukTime = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/London',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-});
 
 const getInitials = (name: string) => name.split(' ').map(n => n[0]).join('').toUpperCase();
 
@@ -69,6 +63,16 @@ export const exportLog = async (winchId: number, day: string): Promise<void> => 
         ];
         const seenDrivers = new Set<string>();
 
+        // A remark with no launch goes on the row of the launch just before it, or on the first row.
+        const inOrder = drums
+            .flatMap(({launches}) => launches.map(({id, launched_at}, row) => ({id, row, time: Date.parse(launched_at)})))
+            .sort((a, b) => a.time - b.time);
+        const generalRemarks = log.remarks
+            .filter(({launch_id}) => !inOrder.some(({id}) => id === launch_id))
+            .map(({text, added_at}) => ({
+                text, row: inOrder.findLast(({time}) => time <= Date.parse(added_at))?.row ?? 0,
+            }));
+
         const maxLaunches = Math.max(FIRST_SHEET_ROWS, ...drums.map(drum => drum.launches.length));
         const totalSheets = Math.min(
             1 + Math.ceil((maxLaunches - FIRST_SHEET_ROWS) / OTHER_SHEET_ROWS),
@@ -95,6 +99,9 @@ export const exportLog = async (winchId: number, day: string): Promise<void> => 
             const driverInitials = new Set<string>();
             const toolCheckInitials = new Set<string>();
             const remarks: string[] = [];
+            const addRemarks = (label: string, texts: string[]) => {
+                if (texts.length > 0) remarks.push(`${label}: ${texts.join(' | ')}`);
+            };
             const workers: string[] = [];
             const supervisors: string[] = [];
 
@@ -114,10 +121,9 @@ export const exportLog = async (winchId: number, day: string): Promise<void> => 
                     supervisors.push(repair.supervisor.name);
                     toolCheckInitials.add(getInitials(repair.worker.name));
                 }
-                if (launch.remarks.length > 0) {
-                    remarks.push(`${drum.label}: ${launch.remarks.join(' | ')}`);
-                }
+                addRemarks(drum.label, log.remarks.filter(({launch_id}) => launch_id === launch.id).map(({text}) => text));
             }
+            addRemarks('General', generalRemarks.filter(({row}) => row === i).map(({text}) => text));
 
             // A burn, or a drum with no launch in this row, repeats the drum's last number.
             const rowHasLaunch = drums.some(drum => i < drum.launches.length);

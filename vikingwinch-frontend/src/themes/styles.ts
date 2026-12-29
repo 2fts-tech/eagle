@@ -134,19 +134,19 @@ export const toggleContainerSx: SxProps<Theme> = {
   borderColor: 'surface.border',
 };
 
-export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxProps<Theme> => ({
+export const getSlidingPillBackgroundSx = (activeIndex: number, options = 2): SxProps<Theme> => ({
   position: 'absolute',
   top: '4px',
   bottom: '4px',
   left: '4px',
-  width: 'calc(50% - 4px)',
+  width: `calc((100% - 8px) / ${options})`,
   boxSizing: 'border-box',
   borderRadius: '10px',
   backgroundColor: 'secondary.main',
   border: 1,
   borderColor: 'primary.main',
   transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
-  transform: isSecondOptionActive ? 'translateX(100%)' : 'translateX(0)',
+  transform: `translateX(${activeIndex * 100}%)`,
   zIndex: 0,
 });
 
@@ -255,25 +255,6 @@ export const responsiveToolbarSx: SxProps<Theme> = {
   rowGap: 1,
   columnGap: 1,
   width: '100%',
-};
-
-export const responsiveActionRowSx: SxProps<Theme> = {
-  display: 'flex',
-  alignItems: {xs: 'stretch', sm: 'center'},
-  flexDirection: {xs: 'column', sm: 'row'},
-  gap: 2,
-  width: '100%',
-  '& > *': {
-    minWidth: 0,
-    width: {xs: '100%', sm: 'auto'},
-  },
-  '& > :first-of-type': {
-    flex: {sm: 1},
-  },
-  '& .MuiButton-root': {
-    width: {xs: '100%', sm: 'auto'},
-    flexShrink: 0,
-  },
 };
 
 export const compactAppBarSx: SxProps<Theme> = {

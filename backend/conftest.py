@@ -125,6 +125,10 @@ async def count_steps(db: AsyncClient) -> int:
     return sum(len(day["sign_ons"]) + sum(name in day for name in once) for day in days)
 
 
+async def count_remarks(db: AsyncClient) -> int:
+    return len([remark async for remark in db.collection_group("remarks").stream()])
+
+
 # For service tests, which use no database
 
 

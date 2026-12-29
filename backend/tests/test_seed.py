@@ -83,3 +83,6 @@ async def test_the_sample_data_can_be_loaded(db, runner):
     saved = await everything(db)
     assert saved["winches/1"]["counters"] == {"left": 2, "right": 1, "hours": 6.2}
     assert {saved[f"winches/{winch_id}"]["squadron_id"] for winch_id in (101, 102)} == {"testvgs"}
+    trainees = {path for path, record in saved.items() if path.startswith("users/") and record["squadron_id"] == "testvgs"}
+    assert len(trainees) >= 2, "people to add as a trainee on the test winches"
+    assert "users/TEST001" not in trainees, "that is a real login on the test site, which adds itself"

@@ -13,6 +13,8 @@
     "OFF-1002": {"name": "Sarah Jenkins", "squadron_id": "123vgs", "auth_subject": "user_sarah_jenkins"},
     "SGT-2005": {"name": "David Miller", "squadron_id": "123vgs", "auth_subject": "user_david_miller"},
     "CDT-3042": {"name": "Emily Clack", "squadron_id": "123vgs", "auth_subject": "user_emily_clack"},
-    "OFF-4001": {"name": "John Smith", "squadron_id": "321vgs", "auth_subject": "user_john_smith"}
+    "OFF-4001": {"name": "John Smith", "squadron_id": "321vgs", "auth_subject": "user_john_smith"},
+    "TEST002": {"name": "Holly Marsh", "squadron_id": "testvgs", "auth_subject": "user_holly_marsh"},
+    "TEST003": {"name": "Owen Pike", "squadron_id": "testvgs", "auth_subject": "user_owen_pike"}
   }
 }

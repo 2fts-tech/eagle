@@ -1,8 +1,10 @@
 import { createContext, useContext } from 'react';
-import type { DrumPosition } from '../../../core/types';
+import type { DrumLaunches, DrumPosition } from '../../../core/types';
 import type { DerivedWinchState } from '../types';
 
 export interface LaunchOpsContextType {
+    /** Changes with each launch and undo, before the day is loaded again. */
+    launches: DrumLaunches;
     derived: DerivedWinchState;
     /** Drums with a launch or an undo being sent; their controls should be disabled. */
     pendingDrums: Record<DrumPosition, boolean>;

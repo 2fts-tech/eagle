@@ -6,9 +6,10 @@ from core.clock import utc_now
 from core.principal import Principal
 from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
-from domain.day_log.entities import DayProgress
+from domain.day_log.entities import Day, DayProgress
 from domain.launch.entities import Drum
 from domain.launch.schema import LaunchView
+from domain.remark.schema import RemarkView
 from domain.repositories import Repos
 from domain.user.schema import Person
 from domain.winch.entities import Winch
@@ -65,7 +66,13 @@ class WinchService:
 
         def on_drum(drum: Drum) -> list[ExportLaunch]:
             return [
-                ExportLaunch(number=launch.number, is_burn=launch.is_burn, driver=person(launch.operator_sn))
+                ExportLaunch(
+                    id=launch.id,
+                    number=launch.number,
+                    is_burn=launch.is_burn,
+                    launched_at=launch.launched_at,
+                    driver=person(launch.operator_sn),
+                )
                 for launch in launches
                 if launch.drum == drum
             ]
@@ -91,6 +98,7 @@ class WinchService:
                 for sign_on in sign_ons
             ],
             launches=ExportLaunches(left=on_drum("left"), right=on_drum("right")),
+            remarks=await self._remarks(repos, day),
         )
 
     async def _today(self, repos: Repos, principal: Principal, winch_id: int) -> Today:
@@ -114,4 +122,10 @@ class WinchService:
             cable_check_signed=progress.cable_check is not None,
             signed_on=sign_on and SignedOn(operator=person(sign_on.service_no), trainee_sn=sign_on.trainee),
             launches=TodayLaunches(left=on_drum("left"), right=on_drum("right")),
+            remarks=await self._remarks(repos, day),
         )
+
+    async def _remarks(self, repos: Repos, day: Day | None) -> list[RemarkView]:
+        """A day has to exist before it can have any."""
+        remarks = await repos.remarks.list_for_day(day.winch_id, day.date) if day else []
+        return [RemarkView.model_validate(remark) for remark in remarks]

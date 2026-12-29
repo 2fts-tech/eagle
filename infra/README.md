@@ -61,7 +61,8 @@ This is done once, before the first PR. Replace `PROJECT` with the project's ID.
    it can be deleted without breaking the test site. In the project's Secret Manager,
    open `clerk-secret-key` and add that key as a new version.
    To sign in, use a made-up user with a first and last name, and the public metadata
-   `{"operator_sn": "TEST001", "squadron_id": "testvgs"}`.
+   `{"operator_sn": "TEST001", "squadron_id": "testvgs"}`. The sample data has two more
+   made-up people in that squadron to add as a trainee, `TEST002` and `TEST003`.
 6. Add three repository variables on GitHub. None of them is secret. The site also uses
    `VITE_CLERK_PUBLISHABLE_KEY`, which the test site already needs.
    - `PR_PROJECT`, which `terraform apply` prints

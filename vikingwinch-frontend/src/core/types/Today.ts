@@ -15,9 +15,19 @@ export interface Launch {
     is_burn: boolean;
     launched_at: string;
     driver_sn: string;
-    remarks: string[];
     repairs: Repair[];
 }
+
+export interface Remark {
+    id: string;
+    text: string;
+    /** Null if it is not about one launch. */
+    launch_id: string | null;
+    added_at: string;
+}
+
+/** The app makes the ID, so that the server knows a remark that is sent again. */
+export type NewRemark = Omit<Remark, 'added_at'>;
 
 export interface DrumLaunches {
     left: Launch[];
@@ -55,4 +65,6 @@ export interface Today {
     cable_check_signed: boolean;
     signed_on: SignedOn | null;
     launches: DrumLaunches;
+    /** In the order they were added. */
+    remarks: Remark[];
 }

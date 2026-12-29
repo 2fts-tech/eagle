@@ -9,6 +9,13 @@ describe('DrumToggleGroup', () => {
         expect(screen.getByRole('button', { name: /Right drum/i })).toBeInTheDocument();
     });
 
+    it('calls onChange when no launch is clicked', () => {
+        const handleChange = vi.fn();
+        render(<DrumToggleGroup value="left" onChange={handleChange} />);
+        fireEvent.click(screen.getByRole('button', { name: 'No launch' }));
+        expect(handleChange).toHaveBeenCalledWith('none');
+    });
+
     it('calls onChange when left drum is clicked', () => {
         const handleChange = vi.fn();
         render(<DrumToggleGroup value="right" onChange={handleChange} />);

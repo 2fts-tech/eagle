@@ -8,6 +8,7 @@ OP-B is in B. The caller is OP-A.
 import asyncio
 from datetime import datetime, time, timedelta, timezone
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -17,9 +18,10 @@ from httpx import ASGITransport, AsyncClient
 
 import auth
 from auth import Principal, get_current_principal, get_refreshed_principal
-from conftest import count_launches, count_steps, save_counters, save_in_day, save_world
+from conftest import count_launches, count_remarks, count_steps, save_counters, save_in_day, save_world
 from database.firestore import TransactionRunner
 from dependencies import get_transaction_runner
+from domain.day_log.repository import DayRepository
 from domain.repositories import Repos
 from domain.winch.repository import WinchRepository
 from main import app
@@ -107,6 +109,7 @@ WINCH_ENDPOINTS = [
     ("POST", "/winches/{winch}/finish", {"hours": 320.5}),
     ("POST", "/winches/{winch}/launches", {"drum": "left", "is_burn": False, "driver_sn": "OP-A"}),
     ("DELETE", "/winches/{winch}/launches/1", None),
+    ("POST", "/winches/{winch}/remarks", {"id": str(uuid4()), "text": "PLF", "launch_id": None}),
 ]
 
 
@@ -122,7 +125,7 @@ async def test_another_squadrons_winch_is_refused(method, path, body, world):
     await seed_launch(world, 1, squadron_id=SQN_B, winch_id=2, operator_sn="OP-B", timestamp=datetime.now(timezone.utc))
 
     assert_refused(await call(method, path.format(winch=2), json=body), 403, WINCH_REFUSED)
-    assert (await count_launches(world), await count_steps(world)) == (1, 0)
+    assert (await count_launches(world), await count_steps(world), await count_remarks(world)) == (1, 0, 0)
 
 
 # --- Home ---
@@ -202,15 +205,16 @@ async def test_today_has_everything_a_winch_tab_shows(world):
         "launches": {
             "left": [
                 {"id": "2", "number": 3157, "is_burn": False, "launched_at": f"{today}T09:15:00Z",
-                 "driver_sn": "OP-A", "remarks": [], "repairs": []},
+                 "driver_sn": "OP-A", "repairs": []},
                 {"id": "3", "number": None, "is_burn": True, "launched_at": f"{today}T09:30:00Z",
-                 "driver_sn": "OP-A2", "remarks": [], "repairs": []},
+                 "driver_sn": "OP-A2", "repairs": []},
             ],
             "right": [
                 {"id": "4", "number": 1, "is_burn": False, "launched_at": f"{today}T09:45:00Z",
-                 "driver_sn": "OP-A", "remarks": [], "repairs": []},
+                 "driver_sn": "OP-A", "repairs": []},
             ],
         },
+        "remarks": [],
     })
 
 
@@ -228,6 +232,7 @@ async def test_today_on_a_winch_that_has_never_been_used(world):
         "cable_check_signed": False,
         "signed_on": None,
         "launches": {"left": [], "right": []},
+        "remarks": [],
     })
 
 
@@ -281,6 +286,7 @@ async def test_each_step_moves_the_day_on(world):
         "cable_check_signed": False,
         "signed_on": None,
         "launches": {"left": [], "right": []},
+        "remarks": [],
     }
     assert inspected.json() == before
     after_sign_on = {**before, "stage": "launch", "signed_on": {"operator": ANN, "trainee_sn": "OP-A2"}}
@@ -414,7 +420,7 @@ async def test_a_new_launch_looks_the_same_as_when_the_day_is_read_again(world):
     launch = recorded.json()
     assert recorded.status_code == 201
     assert launch == {"id": launch["id"], "number": 1, "is_burn": False, "launched_at": launch["launched_at"],
-                      "driver_sn": "OP-A2", "remarks": [], "repairs": []}
+                      "driver_sn": "OP-A2", "repairs": []}
     assert launch["launched_at"].endswith("Z")
     assert (await call("GET", "/winches/1/today")).json()["launches"]["left"] == [launch]
 
@@ -481,18 +487,121 @@ async def test_only_todays_latest_launch_on_a_drum_can_be_undone(world):
     assert await count_launches(world) == 3
 
 
-# --- Remarks and repairs ---
+@pytest.mark.asyncio
+async def test_undoing_a_launch_deletes_its_remarks_and_no_others(world):
+    await open_today(world)
+    first, second = (await record_launch()).json()["id"], (await record_launch()).json()["id"]
+    kept = [(await add_remark("first", first)).json(), (await add_remark("general")).json()]
+    await add_remark("second", second)
+    await add_remark("second again", second)
+
+    assert (await undo(second)).status_code == 204
+
+    assert (await call("GET", "/winches/1/today")).json()["remarks"] == kept
+    assert await count_remarks(world) == 2
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("kind", "body", "detail"), [
-    ("remarks", {"text": "PLF"}, "Remarks cannot be saved yet"),
-    ("repairs", {"text": "rope", "worker_sn": "OP-A", "supervisor_sn": "OP-A2"}, "Repairs cannot be saved yet"),
-])
-async def test_remarks_and_repairs_say_they_are_not_saved(kind, body, detail, world):
-    path = f"/winches/1/launches/1/{kind}"
+@pytest.mark.parametrize("fails", [(DayRepository, "delete_launch"), (WinchRepository, "save_counters")])
+async def test_an_undo_that_fails_deletes_nothing(fails, world):
+    await open_today(world)
+    launch = (await record_launch()).json()["id"]
+    await add_remark("PLF", launch)
+    before = (await call("GET", "/winches/1/today")).json()
 
-    assert_refused(await call("POST", path, json=body), 501, detail)
+    with patch.object(*fails, autospec=True, side_effect=RuntimeError("lost the database")):
+        assert (await undo(launch)).status_code == 500
+
+    assert (await call("GET", "/winches/1/today")).json() == before
+    assert (len(before["launches"]["left"]), len(before["remarks"])) == (1, 1)
+    assert (await record_launch()).json()["number"] == 2
+
+
+# --- Remarks and repairs ---
+
+
+async def add_remark(text: str = "PLF", launch_id: str | None = None, remark_id: str | None = None) -> httpx.Response:
+    body = {"id": remark_id or str(uuid4()), "text": text, "launch_id": launch_id}
+    return await call("POST", "/winches/1/remarks", json=body)
+
+
+@pytest.mark.asyncio
+async def test_remarks_are_listed_in_today_and_the_export_with_and_without_a_launch(world):
+    await open_today(world)
+    launch = (await record_launch()).json()
+
+    added = [await add_remark(" Late release\n", launch["id"]), await add_remark("Windy")]
+
+    assert [response.status_code for response in added] == [201, 201]
+    remarks = [response.json() for response in added]
+    assert remarks == [
+        {"id": remarks[0]["id"], "text": "Late release", "launch_id": launch["id"], "added_at": remarks[0]["added_at"]},
+        {"id": remarks[1]["id"], "text": "Windy", "launch_id": None, "added_at": remarks[1]["added_at"]},
+    ]
+    today = (await call("GET", "/winches/1/today")).json()
+    export = (await call("GET", f"/winches/1/export?day={today['day']}")).json()
+    assert today["remarks"] == export["remarks"] == remarks
+
+
+@pytest.mark.asyncio
+async def test_a_remark_sent_again_after_a_lost_reply_is_saved_once(world):
+    await open_today(world)
+    remark_id = str(uuid4())
+    first = await add_remark("Windy", remark_id=remark_id)
+    await take("finish", {"hours": 400})
+
+    again = await add_remark("Windy", remark_id=remark_id)
+
+    assert (again.status_code, again.json()) == (201, first.json())
+    assert first.json()["id"] == remark_id
+    assert await count_remarks(world) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_remark_needs_one_of_todays_launches_on_that_winch(world):
+    now = datetime.now(timezone.utc)
+    await seed_launch(world, 1, id="other-winch", winch_id=2, squadron_id=SQN_B, timestamp=now)
+    await seed_launch(world, 2, id="yesterday", timestamp=now - timedelta(days=1))
+    await open_today(world)
+    undone = (await record_launch()).json()["id"]
+    await undo(undone)
+
+    for launch_id in ("other-winch", "yesterday", undone, ""):
+        assert_refused(await add_remark(launch_id=launch_id), 404, "Launch not found")
+    assert await count_remarks(world) == 0
+
+
+@pytest.mark.asyncio
+async def test_remarks_are_refused_outside_the_day(world):
+    assert_refused(await add_remark(), 409, "Today's inspection has not been signed yet.")
+    await take("inspection", INSPECTION)
+    kept = (await add_remark()).json()
+    finished = (await take("finish", {"hours": 400})).json()
+    assert_refused(await add_remark(), 409, "The day has already been finished.")
+
+    assert finished["remarks"] == [kept]
+    assert await count_remarks(world) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    {"text": ""}, {"text": " \n"}, {"text": None}, {"text": ...}, {"text": "x" * 1001},
+    {"launch_id": ...}, {"id": ...}, {"id": "a/b"},
+], ids=["empty", "blank", "null", "no-text", "too-long", "no-launch-id", "no-id", "not-a-uuid"])
+async def test_a_remark_needs_an_id_and_text_and_says_whether_it_has_a_launch(body, world):
+    await open_today(world)
+    body = {"id": str(uuid4()), "text": "PLF", "launch_id": None} | body
+    body = {name: value for name, value in body.items() if value is not ...}
+
+    assert (await call("POST", "/winches/1/remarks", json=body)).status_code == 422
+    assert await count_remarks(world) == 0
+
+
+@pytest.mark.asyncio
+async def test_repairs_say_they_are_not_saved(world):
+    path, body = "/winches/1/launches/1/repairs", {"text": "rope", "worker_sn": "OP-A", "supervisor_sn": "OP-A2"}
+
+    assert_refused(await call("POST", path, json=body), 501, "Repairs cannot be saved yet")
     assert (await call("POST", path, json={**body, "text": " "})).status_code == 422
 
 
@@ -530,11 +639,17 @@ async def test_export_has_everything_the_spreadsheet_needs(world):
         ],
         "launches": {
             "left": [
-                {"number": 3157, "is_burn": False, "driver": ANN, "remarks": [], "repairs": []},
-                {"number": None, "is_burn": True, "driver": moved, "remarks": [], "repairs": []},
+                {"id": "1", "number": 3157, "is_burn": False, "launched_at": "2026-06-06T09:00:00Z",
+                 "driver": ANN, "repairs": []},
+                {"id": "2", "number": None, "is_burn": True, "launched_at": "2026-06-06T09:01:00Z",
+                 "driver": moved, "repairs": []},
             ],
-            "right": [{"number": 7, "is_burn": False, "driver": ANN, "remarks": [], "repairs": []}],
+            "right": [
+                {"id": "3", "number": 7, "is_burn": False, "launched_at": "2026-06-06T09:02:00Z",
+                 "driver": ANN, "repairs": []},
+            ],
         },
+        "remarks": [],
     })
 
 
@@ -556,6 +671,7 @@ async def test_export_of_a_day_with_no_records_is_empty(world):
         "cable_checked_by": None,
         "sign_ons": [],
         "launches": {"left": [], "right": []},
+        "remarks": [],
     })
 
 
@@ -883,7 +999,7 @@ def test_the_api_has_only_these_endpoints():
         "POST /winches/{winch_id}/finish",
         "POST /winches/{winch_id}/launches",
         "DELETE /winches/{winch_id}/launches/{launch_id}",
-        "POST /winches/{winch_id}/launches/{launch_id}/remarks",
+        "POST /winches/{winch_id}/remarks",
         "POST /winches/{winch_id}/launches/{launch_id}/repairs",
         "GET /health",
         "POST /dev/reset-testvgs",

@@ -1,19 +1,15 @@
 from datetime import datetime
-from typing import Annotated
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel
 from domain.launch.entities import Drum, Launch
+from domain.remark.schema import Text
 
 class LaunchCreate(BaseModel):
     drum: Drum
     is_burn: bool = False
     driver_sn: str
 
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-
-class RemarkCreate(BaseModel):
+class RepairCreate(BaseModel):
     text: Text
-
-class RepairCreate(RemarkCreate):
     worker_sn: str
     supervisor_sn: str
 
@@ -30,8 +26,7 @@ class LaunchView(BaseModel):
     is_burn: bool
     launched_at: datetime
     driver_sn: str
-    # Always empty until #156 saves them.
-    remarks: list[str] = []
+    # Always empty until #176 saves them.
     repairs: list[RepairView] = []
 
     @classmethod

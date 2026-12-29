@@ -6,6 +6,7 @@ import {saveAs} from 'file-saver';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {exportLog} from './exportLog.ts';
 import {getExport} from '../../features/winch-ops/api/winchClient.ts';
+import {makeRemark} from '../../test/today';
 import type {ExportLaunch, ExportRepair, WinchExport} from '../../features/winch-ops/types';
 
 vi.mock('../../features/winch-ops/api/winchClient.ts', () => ({getExport: vi.fn()}));
@@ -18,16 +19,21 @@ const person = (service_no: string) => ({service_no, name: PEOPLE[service_no] ??
 const EMPTY_DAY: WinchExport = {
     squadron_id: '621 VGS', winch: {id: 7, registration: 'G-WNC7'}, day: '2026-06-06',
     brought_forward: {left: 3156, right: 3142}, inspection_hours: null, finish_hours: null,
-    inspected_by: null, cable_checked_by: null, sign_ons: [], launches: {left: [], right: []},
+    inspected_by: null, cable_checked_by: null, sign_ons: [], launches: {left: [], right: []}, remarks: [],
 };
 
 const signOn = (operator: string, time: string, trainee?: string) => ({
     operator: person(operator), trainee: trainee ? person(trainee) : null, signed_on_at: `2026-06-06T${time}Z`,
 });
 
-const launch = (number: number | null, driver: string, remarks: string[] = [], repairs: ExportRepair[] = []): ExportLaunch => ({
-    number, is_burn: number === null, driver: person(driver), remarks, repairs,
+/** A launch, whose ID is its number unless another is given. */
+const launch = (number: number | null, driver: string, repairs: ExportRepair[] = [], more: Partial<ExportLaunch> = {}): ExportLaunch => ({
+    id: String(number), number, is_burn: number === null, launched_at: '2026-06-06T09:00:00Z', driver: person(driver),
+    repairs, ...more,
 });
+
+const remark = (launch_id: string | null, text: string, time = '09:00:00') =>
+    makeRemark(text, {launch_id, text, added_at: `2026-06-06T${time}Z`});
 
 const repair = (text: string, worker: string, supervisor: string): ExportRepair => ({
     text, worker: person(worker), supervisor: person(supervisor),
@@ -111,14 +117,16 @@ it('leaves the day cells empty when nothing was recorded', async () => {
 it('writes one row for each pair of launches', async () => {
     const {row, cells} = await exportSheets({launches: {left: [
         launch(3157, 'OFF-1'),
-        launch(null, 'OFF-1', ['cable snagged']),
-        launch(3158, 'GONE-9', [], [repair('rope', 'CDT-3', 'OFF-2')]),
-        launch(3159, 'OFF-1', ['late release', 'slow']),
-        launch(3160, 'OFF-1', [], [repair('shackle', 'GONE-9', 'OFF-1')]),
+        launch(null, 'OFF-1', [], {id: 'burn'}),
+        launch(3158, 'GONE-9', [repair('rope', 'CDT-3', 'OFF-2')]),
+        launch(3159, 'OFF-1'),
+        launch(3160, 'OFF-1', [repair('shackle', 'GONE-9', 'OFF-1')]),
     ], right: [
-        launch(3143, 'OFF-2', ['windy']),
-        launch(3144, 'OFF-1', [], [repair('weak link', 'OFF-1', 'OFF-2')]),
-    ]}});
+        launch(3143, 'OFF-2'),
+        launch(3144, 'OFF-1', [repair('weak link', 'OFF-1', 'OFF-2')]),
+    ]}, remarks: [
+        remark('3143', 'windy'), remark('burn', 'cable snagged'), remark('3159', 'late release'), remark('3159', 'slow'),
+    ]});
 
     expect(range(6, 14).map(number => row(0, number))).toEqual([
         [3157, 3143, 'AA / BB', 'D2: windy', null, null, 'AA / BB'],
@@ -152,16 +160,56 @@ it('carries 40 launches over three sheets', async () => {
 
 it('puts the remarks and repairs of one launch in their own columns', async () => {
     const {row} = await exportSheets({launches: {left: [
-        launch(3157, 'OFF-1', ['late release', 'Repair: mine'], [repair('rope', 'CDT-3', 'OFF-2'), repair('shackle', 'OFF-2', 'OFF-1')]),
+        launch(3157, 'OFF-1', [repair('rope', 'CDT-3', 'OFF-2'), repair('shackle', 'OFF-2', 'OFF-1')]),
     ], right: [
-        launch(3143, 'OFF-1', ['windy'], [repair('weak link', 'CDT-3', 'OFF-1')]),
-    ]}});
+        launch(3143, 'OFF-1', [repair('weak link', 'CDT-3', 'OFF-1')]),
+    ]}, remarks: [remark('3157', 'late release'), remark('3157', 'Repair: mine'), remark('3143', 'windy')]});
 
     expect(row(0, 14)).toEqual([
         3157, 3143, 'AA',
         'D1: Repair: rope | D1: Repair: shackle | D1: late release | Repair: mine | D2: Repair: weak link | D2: windy',
         'Cat Cole | Bob Birch | Cat Cole', 'Bob Birch / Ann Ash / Ann Ash', 'AA / CC / BB',
     ]);
+});
+
+it('puts a remark with no launch on the row of the launch just before it, on either drum', async () => {
+    const at = (time: string) => ({launched_at: `2026-06-06T${time}Z`});
+    const {row} = await exportSheets({launches: {left: [
+        launch(3157, 'OFF-1', [], at('09:00:00')),
+        launch(3158, 'OFF-1', [], at('09:20:00.500000')),
+        launch(3159, 'OFF-1', [], at('09:40:00')),
+    ], right: [
+        launch(3143, 'OFF-1', [], at('09:10:00')),
+        launch(3144, 'OFF-1', [], at('09:50:00')),
+    ]}, remarks: [
+        remark(null, 'before the first', '08:30:00'),
+        remark(null, 'after 3143', '09:15:00'),
+        remark(null, 'after 3158', '09:20:00.600000'),
+        remark('3158', 'late release', '09:45:00'),
+        remark(null, 'after 3159', '09:49:59.999999'),
+        remark(null, 'after 3144', '15:00:00'),
+    ]});
+
+    expect(range(4, 14).map(number => row(0, number)[3])).toEqual([
+        'General: before the first | after 3143',
+        'D1: late release | General: after 3158 | after 3144',
+        'General: after 3159',
+        null,
+    ]);
+});
+
+it('puts every remark on the first row of a day with no launches', async () => {
+    const {row} = await exportSheets({remarks: [remark(null, 'too windy'), remark('not-in-the-log', 'went home')]});
+
+    expect(row(0, 14)).toEqual([null, null, null, 'General: too windy | went home', null, null, null]);
+});
+
+it('follows a launch onto the second sheet', async () => {
+    const left = range(17, 3157).map((number, i) => launch(number, 'OFF-1', [], {launched_at: `2026-06-06T09:${10 + i}:00Z`}));
+
+    const {row} = await exportSheets({launches: {left, right: []}, remarks: [remark(null, 'smoky', '09:25:30'), remark('3173', 'slow')]});
+
+    expect([row(1, 8)[3], row(1, 9)[3]]).toEqual(['General: smoky', 'D1: slow']);
 });
 
 it('says the export failed when the day or the template cannot be loaded', async () => {

@@ -32,7 +32,7 @@ def reset(repos, tx):
 
 
 def assert_nothing_changed(repos) -> None:
-    for write in (repos.days.delete, repos.days.create, repos.winches.save_counters):
+    for write in (repos.days.delete, repos.remarks.delete, repos.days.create, repos.winches.save_counters):
         write.assert_not_awaited()
 
 
@@ -42,6 +42,9 @@ async def test_a_reset_leaves_yesterday_finished_and_nothing_else(db, runner):
         await db.document(f"winches/{winch_id}").set({"registration": f"W{winch_id}", "squadron_id": "testvgs"})
         for day in ("2026-06-01", "2026-06-05", "2026-06-06"):
             await db.document(f"winches/{winch_id}/days/{day}").set({"old": True})
+            await db.document(f"winches/{winch_id}/remarks/{day}").set({
+                "day": day, "text": "PLF", "launch_id": None, "added_by": "OP-1", "added_at": NOW,
+            })
     reset = ResetService(runner, now=lambda: NOW)
 
     results = [await reset.reset(ADMIN) for _ in range(2)]
@@ -64,6 +67,8 @@ async def test_a_reset_leaves_yesterday_finished_and_nothing_else(db, runner):
         winch = await runner.read(lambda repos: repos.winches.get(winch_id))
         assert winch.counters == Counters(left=3156, right=3142, hours=hours)
     assert len(await runner.read(lambda repos: repos.days.list_dates(103))) == 3
+    remarks = [remark async for remark in db.collection_group("remarks").stream()]
+    assert [remark.reference.parent.parent.id for remark in remarks] == ["103"] * 3
 
 
 @pytest.mark.asyncio

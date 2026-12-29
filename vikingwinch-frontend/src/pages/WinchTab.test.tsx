@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WinchTab} from './WinchTab.tsx';
 import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '../features/day-ops/api/dayOpsClient.ts';
@@ -7,9 +7,9 @@ import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
 import {exportLog} from '../app/utils/exportLog.ts';
 import {getInitials} from '../core/http/peopleClient.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
-import type {Stage, Today} from '../core/types';
+import type {Launch, Stage, Today} from '../core/types';
 import {deferred} from '../test/deferred';
-import {BLOGGS, JONES, makeLaunch, makeToday} from '../test/today';
+import {BLOGGS, JONES, makeLaunch, makeRemark, makeToday} from '../test/today';
 
 vi.mock('../features/day-ops/api/dayOpsClient.ts');
 vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
@@ -272,12 +272,70 @@ describe('WinchTab', () => {
         vi.mocked(postRemark).mockRejectedValue(new ApiError(404, 'Launch not found'));
         vi.mocked(getToday).mockResolvedValue(makeToday());
         await pressReachable('Remarks');
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {target: {value: 'PLF'}});
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
 
         await pressReachable('Submit Remark');
 
-        expect(screen.getByText('Launch not found')).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toHaveTextContent('Launch not found');
         expect(screen.getByRole('button', {name: /Left Drum/, hidden: true})).toHaveTextContent('0 launches');
+    });
+
+    it.each([
+        ['someone else has finished the day', new ApiError(409, 'The day has already been finished.'),
+            'The day has already been finished.', 'finished'],
+        ['the pop-up was closed before the connection failed', new TypeError('Failed to fetch'),
+            'The server could not be reached, so this may not have been saved.', 'launch'],
+    ] as const)('still says that a remark was not saved when %s', async (_name, error, message, stage) => {
+        await openTab(makeToday({launches: {left: [makeLaunch('1')], right: []}}));
+        const reply = deferred<never>();
+        vi.mocked(postRemark).mockReturnValue(reply.promise);
+        vi.mocked(getToday).mockResolvedValue(makeToday({stage}));
+        await pressReachable('Remarks');
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
+        await pressReachable('Submit Remark');
+        await pressReachable('Close');
+
+        await act(async () => reply.reject(error));
+
+        expectScreen(stage);
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    });
+
+    it('does not put a remark on the launch before one that is still being sent', async () => {
+        // The right drum went last, so the left one is ready.
+        const right = [makeLaunch('2', {launched_at: '2026-09-16T10:01:00Z'})];
+        await openTab(makeToday({launches: {left: [makeLaunch('1')], right}}));
+        const reply = deferred<Launch>();
+        vi.mocked(postLaunchToDb).mockReturnValue(reply.promise);
+        vi.mocked(postRemark).mockResolvedValue(makeRemark('a', {launch_id: '3'}));
+        await press(/Left Drum/);
+        await pressReachable('Remarks');
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
+        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
+
+        await act(async () => reply.resolve(makeLaunch('3')));
+        await pressReachable('Submit Remark');
+
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({launch_id: '3'}));
+    });
+
+    it('lists a saved remark without loading the day again, until its launch is undone', async () => {
+        await openTab(makeToday({
+            launches: {left: [makeLaunch('1')], right: []}, remarks: [makeRemark('a', {text: 'Windy'})],
+        }));
+        await pressReachable('Remarks');
+        vi.mocked(postRemark).mockResolvedValue(makeRemark('b', {text: 'Late release', launch_id: '1'}));
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'Late release'}});
+
+        await pressReachable('Submit Remark');
+
+        const listed = () => screen.getAllByRole('listitem', {hidden: true}).map(item => item.lastChild?.textContent);
+        expect(listed()).toEqual(['Late release', 'Windy']);
+        expect(getToday).toHaveBeenCalledOnce();
+
+        await press('− Undo Left');
+
+        expect(listed()).toEqual(['Windy']);
     });
 
     it('checks the finish hours against the inspection, then shows the finished day', async () => {
