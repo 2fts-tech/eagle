@@ -39,16 +39,21 @@ class ResetService:
         }
 
     async def _reset(self, repos: Repos, operator_sn: str, finished_at: datetime) -> None:
-        old_days = {}
+        old_days, old_remarks = {}, {}
         for winch_id in WINCH_HOURS:
             winch = await repos.winches.get(winch_id)
             if winch is None or winch.squadron_id != SQUADRON_ID:
                 raise NotFound("Winch not found")
             old_days[winch_id] = await repos.days.list_dates(winch_id)
+            old_remarks[winch_id] = [
+                remark for day in old_days[winch_id] for remark in await repos.remarks.list_for_day(winch_id, day)
+            ]
 
         for winch_id, hours in WINCH_HOURS.items():
             for old_day in old_days[winch_id]:
                 await repos.days.delete(winch_id, old_day)
+            for remark in old_remarks[winch_id]:
+                await repos.remarks.delete(winch_id, remark.id)
             await repos.days.create(Day(
                 winch_id=winch_id,
                 date=finished_at.date(),

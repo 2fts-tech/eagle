@@ -14,7 +14,7 @@ import pytest_asyncio
 from google.cloud.firestore import AsyncClient, FieldFilter
 
 from conftest import save_world
-from core.errors import Conflict, DatabaseUnavailable, Forbidden
+from core.errors import Conflict, DatabaseUnavailable, Forbidden, NotFound
 from core.principal import Principal
 from database.firestore import PROJECT, TransactionRunner
 from domain.day_log.entities import Day
@@ -22,6 +22,9 @@ from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
 from domain.day_log.service import DayLogService
 from domain.launch.schema import LaunchCreate
 from domain.launch.service import LaunchService
+from domain.remark.entities import Remark
+from domain.remark.schema import RemarkCreate
+from domain.remark.service import RemarkService
 from domain.repositories import Repos
 from domain.user.identity import ClerkProfile
 from domain.user.service import UserService
@@ -48,6 +51,7 @@ class World:
         self.me = Principal(subject=f"user_{self.tag}", squadron_id=self.tag, operator_sn=self.tag)
         self.launches = LaunchService(runner)
         self.day_logs = DayLogService(runner, WinchService(runner))
+        self.remarks = RemarkService(runner)
 
     async def open_day(self) -> None:
         await self.day_logs.sign_inspection(self.me, self.winch_id, INSPECTION)
@@ -56,6 +60,12 @@ class World:
     def launch(self, is_burn: bool = False) -> Awaitable:
         launch = LaunchCreate(drum="left", driver_sn=self.tag, is_burn=is_burn)
         return self.launches.create_launch(self.me, self.winch_id, launch)
+
+    def remark(self, launch_id: str | None = None) -> Awaitable:
+        return self.remarks.add(self.me, self.winch_id, RemarkCreate(text="PLF", launch_id=launch_id))
+
+    def undo(self, launch_id: str) -> Awaitable:
+        return self.launches.undo(self.me, self.winch_id, launch_id)
 
     def finish(self) -> Awaitable:
         return self.day_logs.finish(self.me, self.winch_id, FinishCreate(hours=2))
@@ -70,6 +80,13 @@ class World:
         async def read(repos):
             [date] = await repos.days.list_dates(self.winch_id)
             return await repos.winches.get(self.winch_id), await repos.days.get(self.winch_id, date)
+
+        return await self.runner.read(read)
+
+    async def saved_remarks(self) -> list[Remark]:
+        async def read(repos):
+            [date] = await repos.days.list_dates(self.winch_id)
+            return await repos.remarks.list_for_day(self.winch_id, date)
 
         return await self.runner.read(read)
 
@@ -157,6 +174,34 @@ async def test_a_launch_and_an_undo(new_world):
         assert_numbers_are_right(winch, day)
 
 
+@pytest.mark.asyncio
+async def test_a_remark_and_an_undo_of_its_launch(new_world):
+    """No remark may be left behind on a launch that is gone."""
+    for _ in range(REPEATS):
+        world = await new_world()
+        await world.open_day()
+        launch = await world.launch()
+
+        remarked, undone = await at_once(world.remark(launch.id), world.undo(launch.id))
+
+        assert undone is None
+        assert isinstance(remarked, (Remark, NotFound))
+        assert await world.saved_remarks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_remark_and_a_finish(new_world):
+    for _ in range(REPEATS):
+        world = await new_world()
+        await world.open_day()
+
+        remarked, finished = await at_once(world.remark(), world.finish())
+
+        assert not isinstance(finished, Exception)
+        assert isinstance(remarked, (Remark, Conflict))
+        assert await world.saved_remarks() == ([remarked] if isinstance(remarked, Remark) else [])
+
+
 class LosesTheReply:
     """If a save goes through but the reply is lost, Google's library sends it again, is refused, and starts over."""
 
@@ -180,6 +225,17 @@ async def test_a_launch_whose_reply_is_lost_is_saved_once(is_burn, new_world):
     winch, day = await world.saved()
     assert day.launches == [launch]
     assert winch.counters.left == (10 if is_burn else 11)
+
+
+@pytest.mark.asyncio
+async def test_a_remark_whose_reply_is_lost_is_saved_once(new_world):
+    world = await new_world()
+    await world.open_day()
+    world.remarks = RemarkService(LosesTheReply(world.runner))
+
+    remark = await world.remark()
+
+    assert await world.saved_remarks() == [remark]
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,7 @@ from auth import Principal, get_current_principal, get_refreshed_principal
 from conftest import count_launches, count_remarks, count_steps, save_counters, save_in_day, save_world
 from database.firestore import TransactionRunner
 from dependencies import get_transaction_runner
+from domain.day_log.repository import DayRepository
 from domain.repositories import Repos
 from domain.winch.repository import WinchRepository
 from main import app
@@ -483,6 +484,36 @@ async def test_only_todays_latest_launch_on_a_drum_can_be_undone(world):
     await take("finish", {"hours": 400})
     assert_refused(await undo(older), 409, "The day has already been finished.")
     assert await count_launches(world) == 3
+
+
+@pytest.mark.asyncio
+async def test_undoing_a_launch_deletes_its_remarks_and_no_others(world):
+    await open_today(world)
+    first, second = (await record_launch()).json()["id"], (await record_launch()).json()["id"]
+    kept = [(await add_remark("first", first)).json(), (await add_remark("general")).json()]
+    await add_remark("second", second)
+    await add_remark("second again", second)
+
+    assert (await undo(second)).status_code == 204
+
+    assert (await call("GET", "/winches/1/today")).json()["remarks"] == kept
+    assert await count_remarks(world) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [(DayRepository, "delete_launch"), (WinchRepository, "save_counters")])
+async def test_an_undo_that_fails_deletes_nothing(fails, world):
+    await open_today(world)
+    launch = (await record_launch()).json()["id"]
+    await add_remark("PLF", launch)
+    before = (await call("GET", "/winches/1/today")).json()
+
+    with patch.object(*fails, autospec=True, side_effect=RuntimeError("lost the database")):
+        assert (await undo(launch)).status_code == 500
+
+    assert (await call("GET", "/winches/1/today")).json() == before
+    assert (len(before["launches"]["left"]), len(before["remarks"])) == (1, 1)
+    assert (await record_launch()).json()["number"] == 2
 
 
 # --- Remarks and repairs ---
