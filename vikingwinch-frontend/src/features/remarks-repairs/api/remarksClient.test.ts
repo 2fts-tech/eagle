@@ -9,14 +9,15 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-it.each(['10', null])('postRemark sends the text and launch %s, and gives back the saved remark', async (launchId) => {
-    const saved = makeRemark('a', {launch_id: launchId});
+it('postRemark sends the remark, and gives back the saved one', async () => {
+    const remark = {id: 'a', text: 'Late release', launch_id: null};
+    const saved = makeRemark('a');
     vi.mocked(apiFetch).mockResolvedValue(saved);
 
-    expect(await postRemark(1, launchId, 'Late release')).toBe(saved);
+    expect(await postRemark(1, remark)).toBe(saved);
 
     expect(apiFetch).toHaveBeenCalledExactlyOnceWith('/winches/1/remarks', {
         method: 'POST',
-        body: JSON.stringify({text: 'Late release', launch_id: launchId}),
+        body: JSON.stringify(remark),
     });
 });

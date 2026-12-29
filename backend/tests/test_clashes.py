@@ -62,7 +62,7 @@ class World:
         return self.launches.create_launch(self.me, self.winch_id, launch)
 
     def remark(self, launch_id: str | None = None) -> Awaitable:
-        return self.remarks.add(self.me, self.winch_id, RemarkCreate(text="PLF", launch_id=launch_id))
+        return self.remarks.add(self.me, self.winch_id, RemarkCreate(id=uuid4(), text="PLF", launch_id=launch_id))
 
     def undo(self, launch_id: str) -> Awaitable:
         return self.launches.undo(self.me, self.winch_id, launch_id)

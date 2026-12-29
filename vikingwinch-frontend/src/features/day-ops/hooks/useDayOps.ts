@@ -9,13 +9,13 @@ export interface DayOpsContextType {
     reload: () => Promise<void>;
     /** True while a step is being sent. Another one is ignored until then. */
     isSaving: boolean;
-    /** Why the last step, launch or undo was not saved. */
+    /** Why the last step, launch, undo or remark was not saved. */
     actionError: string | null;
     clearActionError: () => void;
     /** Sends a launch or an undo. Never throws. A failure is in `actionError`, and a refusal loads the day again. */
     saveLaunch: (request: () => Promise<void>) => Promise<void>;
-    /** Adds a remark that has been saved to the day on the screen. */
-    addRemark: (remark: Remark) => void;
+    /** Sends a remark and adds it to the day on the screen. Never throws. Resolves to why it was not saved, or null. */
+    saveRemark: (request: () => Promise<Remark>) => Promise<string | null>;
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;

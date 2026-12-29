@@ -1,20 +1,19 @@
 import React, {useState} from 'react';
 import {Button} from '@mui/material';
-import type {DrumLaunches, Remark} from '../../../core/types';
+import type {DrumLaunches, DrumPosition, NewRemark, Remark} from '../../../core/types';
 import {RemarksList} from './RemarksList.tsx';
 import {RemarksPanel} from './RemarksPanel.tsx';
 import {PopUp} from '../../../core/components/PopUp';
 import {tabButtonSx} from '../../../themes/styles.ts';
 
 type RemarksRepairsPanelProps = {
-    winchId: number;
     launches: DrumLaunches;
+    pendingDrums: Record<DrumPosition, boolean>;
     remarks: Remark[];
-    onAdded: (remark: Remark) => void;
-    onRefused: () => Promise<void>;
+    onSave: (remark: NewRemark) => Promise<string | null>;
 };
 
-export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchId, launches, remarks, onAdded, onRefused }) => {
+export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ launches, pendingDrums, remarks, onSave }) => {
     const [isOpen, setIsOpen] = useState(false);
 
     return (
@@ -24,7 +23,7 @@ export const RemarksRepairsPanel: React.FC<RemarksRepairsPanelProps> = ({ winchI
             </Button>
 
             <PopUp open={isOpen} onClose={() => setIsOpen(false)} title="Remarks">
-                <RemarksPanel winchId={winchId} launches={launches} onAdded={onAdded} onRefused={onRefused}/>
+                <RemarksPanel launches={launches} pendingDrums={pendingDrums} onSave={onSave}/>
                 <RemarksList launches={launches} remarks={remarks}/>
             </PopUp>
         </>

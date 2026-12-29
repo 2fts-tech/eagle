@@ -39,6 +39,18 @@ async def test_a_remark_is_saved_under_its_winch_and_read_back_the_same(db, save
 
 
 @pytest.mark.asyncio
+async def test_one_remark_is_found_on_its_own_winch_only(runner, save):
+    await save(LINKED)
+
+    async def get(winch_id: int, remark_id: str) -> Remark | None:
+        return await runner.read(lambda repos: repos.remarks.get(winch_id, remark_id))
+
+    assert await get(1, LINKED.id) == LINKED
+    assert await get(2, LINKED.id) is None
+    assert await get(1, GENERAL.id) is None
+
+
+@pytest.mark.asyncio
 async def test_only_that_winchs_remarks_from_that_day_are_listed(save, list_for_day):
     await save(LINKED, replace(LINKED, id="yesterday", day=date(2026, 6, 5)))
     await save(replace(LINKED, id="other-winch"), winch_id=2)

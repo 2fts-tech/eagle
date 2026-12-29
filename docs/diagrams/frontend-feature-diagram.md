@@ -188,8 +188,9 @@ loads.
    or removes one after each launch or undo. It sends them through `saveLaunch`
    from `useDayOps()`, which shows a failure and loads the day again after a
    refusal.
-5. **Remarks:** `RemarksRepairsPanel` sends a remark to the API itself, then hands the
-   saved one to `addRemark` from `useDayOps()`, which adds it to `today`. The list shows
+5. **Remarks:** `WinchTab` sends a remark from `RemarksRepairsPanel` through `saveRemark`
+   from `useDayOps()`, which adds the saved one to `today`, or shows a failure as for a
+   launch, so it is seen even when the pop-up is closed or gone. The list shows
    only remarks whose launch is still in `LaunchOpsProvider`, so an undo takes its
    remarks off the screen at once. Repairs cannot be added in the app until #176.
 

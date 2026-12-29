@@ -180,11 +180,18 @@ describe('useDayOps', () => {
     it.each([
         ['a refusal', new ApiError(409, 'Too late'), 'Too late', NOON],
         ['a lost connection', new TypeError('Failed to fetch'), 'The server could not be reached, so this may not have been saved.', MORNING],
-    ])('deals with %s of a launch in the same way', async (_name, error, message, today) => {
+    ])('deals with %s of a launch or a remark in the same way', async (_name, error, message, today) => {
         const day = await renderDay();
         vi.mocked(getToday).mockResolvedValue(NOON);
 
         await act(() => day.current.saveLaunch(() => Promise.reject(error)));
+
+        expect(day.current).toMatchObject({actionError: message, today});
+
+        act(() => day.current.clearActionError());
+        await act(async () => {
+            expect(await day.current.saveRemark(() => Promise.reject(error))).toBe(message);
+        });
 
         expect(day.current).toMatchObject({actionError: message, today});
     });
@@ -197,7 +204,7 @@ describe('useDayOps', () => {
         vi.mocked(getToday).mockResolvedValue(before);
         const day = await renderDay();
 
-        act(() => day.current.addRemark(NEW));
+        await act(async () => { await day.current.saveRemark(async () => NEW); });
 
         expect(day.current.today?.remarks).toEqual([OLD, NEW]);
         expect(day.current.today?.launches).toBe(before.launches);
@@ -208,7 +215,7 @@ describe('useDayOps', () => {
         vi.mocked(getToday).mockResolvedValue(makeToday({remarks: [OLD, NEW]}));
         const day = await renderDay();
 
-        act(() => day.current.addRemark({...NEW}));
+        await act(async () => { await day.current.saveRemark(async () => ({...NEW})); });
 
         expect(day.current.today?.remarks).toEqual([OLD, NEW]);
     });
@@ -219,7 +226,7 @@ describe('useDayOps', () => {
         vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(makeToday({remarks: [NEW]}));
         act(() => { void day.current.reload(); });
 
-        act(() => day.current.addRemark(NEW));
+        await act(async () => { await day.current.saveRemark(async () => NEW); });
         await act(async () => older.resolve(NOON));
 
         expect(day.current.today?.remarks).toEqual([NEW]);
@@ -233,7 +240,7 @@ describe('useDayOps', () => {
         const day = await renderDay();
         act(() => { void day.current.recordCableCheck(); });
 
-        act(() => day.current.addRemark(NEW));
+        await act(async () => { await day.current.saveRemark(async () => NEW); });
         await act(async () => reply.resolve(makeToday()));
 
         expect(day.current.today?.remarks).toEqual([NEW]);

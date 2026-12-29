@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from datetime import datetime
-from uuid import uuid4
 
 from core.clock import utc_now
 from core.errors import NotFound
@@ -21,20 +20,20 @@ class RemarkService:
 
     async def add(self, principal: Principal, winch_id: int, payload: RemarkCreate) -> Remark:
         """Reads the day in the same transaction as it saves, so a finish or an undo cannot slip in between."""
-        remark_id = uuid4().hex  # made here so that it stays the same if the transaction runs again
-        return await self._tx.run(lambda repos: self._add(repos, principal, winch_id, remark_id, payload))
+        return await self._tx.run(lambda repos: self._add(repos, principal, winch_id, payload))
 
-    async def _add(
-        self, repos: Repos, principal: Principal, winch_id: int, remark_id: str, payload: RemarkCreate
-    ) -> Remark:
+    async def _add(self, repos: Repos, principal: Principal, winch_id: int, payload: RemarkCreate) -> Remark:
         winch = await self._authz.winch(repos, principal, winch_id)
+        saved = await repos.remarks.get(winch.id, str(payload.id))
+        if saved:  # already, but the reply was lost
+            return saved
         now = self._now()
         day = await repos.days.get(winch.id, now.date())
         DayProgress(day).require_under_way()
         if payload.launch_id is not None and payload.launch_id not in {launch.id for launch in day.launches}:
             raise NotFound("Launch not found")
         remark = Remark(
-            id=remark_id,
+            id=str(payload.id),
             day=day.date,
             text=payload.text,
             launch_id=payload.launch_id,

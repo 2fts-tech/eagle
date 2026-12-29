@@ -26,6 +26,9 @@ export interface Remark {
     added_at: string;
 }
 
+/** The app makes the ID, so that the server knows a remark that is sent again. */
+export type NewRemark = Omit<Remark, 'added_at'>;
+
 export interface DrumLaunches {
     left: Launch[];
     right: Launch[];

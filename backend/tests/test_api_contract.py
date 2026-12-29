@@ -8,6 +8,7 @@ OP-B is in B. The caller is OP-A.
 import asyncio
 from datetime import datetime, time, timedelta, timezone
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -108,7 +109,7 @@ WINCH_ENDPOINTS = [
     ("POST", "/winches/{winch}/finish", {"hours": 320.5}),
     ("POST", "/winches/{winch}/launches", {"drum": "left", "is_burn": False, "driver_sn": "OP-A"}),
     ("DELETE", "/winches/{winch}/launches/1", None),
-    ("POST", "/winches/{winch}/remarks", {"text": "PLF", "launch_id": None}),
+    ("POST", "/winches/{winch}/remarks", {"id": str(uuid4()), "text": "PLF", "launch_id": None}),
 ]
 
 
@@ -519,8 +520,9 @@ async def test_an_undo_that_fails_deletes_nothing(fails, world):
 # --- Remarks and repairs ---
 
 
-async def add_remark(text: str | None = "PLF", launch_id: str | None = None) -> httpx.Response:
-    return await call("POST", "/winches/1/remarks", json={"text": text, "launch_id": launch_id})
+async def add_remark(text: str = "PLF", launch_id: str | None = None, remark_id: str | None = None) -> httpx.Response:
+    body = {"id": remark_id or str(uuid4()), "text": text, "launch_id": launch_id}
+    return await call("POST", "/winches/1/remarks", json=body)
 
 
 @pytest.mark.asyncio
@@ -539,6 +541,20 @@ async def test_remarks_are_listed_in_today_and_the_export_with_and_without_a_lau
     today = (await call("GET", "/winches/1/today")).json()
     export = (await call("GET", f"/winches/1/export?day={today['day']}")).json()
     assert today["remarks"] == export["remarks"] == remarks
+
+
+@pytest.mark.asyncio
+async def test_a_remark_sent_again_after_a_lost_reply_is_saved_once(world):
+    await open_today(world)
+    remark_id = str(uuid4())
+    first = await add_remark("Windy", remark_id=remark_id)
+    await take("finish", {"hours": 400})
+
+    again = await add_remark("Windy", remark_id=remark_id)
+
+    assert (again.status_code, again.json()) == (201, first.json())
+    assert first.json()["id"] == remark_id
+    assert await count_remarks(world) == 1
 
 
 @pytest.mark.asyncio
@@ -569,11 +585,13 @@ async def test_remarks_are_refused_outside_the_day(world):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("body", [
-    {"text": "", "launch_id": None}, {"text": " \n", "launch_id": None}, {"text": None, "launch_id": None},
-    {"launch_id": None}, {"text": "PLF"}, {"text": "x" * 1001, "launch_id": None},
-], ids=["empty", "blank", "null", "no-text", "no-launch-id", "too-long"])
-async def test_a_remark_needs_text_and_says_whether_it_has_a_launch(body, world):
+    {"text": ""}, {"text": " \n"}, {"text": None}, {"text": ...}, {"text": "x" * 1001},
+    {"launch_id": ...}, {"id": ...}, {"id": "a/b"},
+], ids=["empty", "blank", "null", "no-text", "too-long", "no-launch-id", "no-id", "not-a-uuid"])
+async def test_a_remark_needs_an_id_and_text_and_says_whether_it_has_a_launch(body, world):
     await open_today(world)
+    body = {"id": str(uuid4()), "text": "PLF", "launch_id": None} | body
+    body = {name: value for name, value in body.items() if value is not ...}
 
     assert (await call("POST", "/winches/1/remarks", json=body)).status_code == 422
     assert await count_remarks(world) == 0

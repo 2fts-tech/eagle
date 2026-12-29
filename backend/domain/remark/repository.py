@@ -13,6 +13,10 @@ class RemarkRepository:
         self._client = client
         self._tx = tx
 
+    async def get(self, winch_id: int, remark_id: str) -> Remark | None:
+        snapshot = await self._remarks(winch_id).document(remark_id).get(transaction=self._tx)
+        return from_document(Remark, snapshot.to_dict(), id=snapshot.id) if snapshot.exists else None
+
     async def list_for_day(self, winch_id: int, day: date) -> list[Remark]:
         """In the order they were added."""
         found = self._remarks(winch_id).where(filter=FieldFilter("day", "==", day.isoformat()))

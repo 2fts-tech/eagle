@@ -63,7 +63,8 @@ login is refused with 403.
   is lost, Google's library sends it again, is refused, and runs the function again.
   The launch ID is made before the transaction starts, so the second run finds the
   launch already there. The other steps answer 409, and the app loads the day again.
-  A remark's ID is made early too, and the second run saves the same record again.
+  The app makes a remark's ID and keeps it until the remark is saved. The API answers an
+  ID it already has with the saved remark, so sending one again is safe, even after the finish.
   A sign-on has no such check and could be listed twice.
 - **A remark reads the day but does not change it.** A finish or an undo at the same
   moment does change the day, so one of the two runs again. Undoing a launch finds and

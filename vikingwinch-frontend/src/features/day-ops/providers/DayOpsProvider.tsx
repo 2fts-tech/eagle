@@ -40,15 +40,14 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void reload();
     }, [reload]);
 
+    /** Returns what it tells the operator. */
     const handleFailure = useCallback(async (err: unknown) => {
         console.error('Failed to save', err);
-        if (err instanceof ApiError) {
-            // Refused, so this screen may be out of date.
-            setActionError(err.message);
-            await reload();
-        } else {
-            setActionError('The server could not be reached, so this may not have been saved.');
-        }
+        const refused = err instanceof ApiError;
+        const message = refused ? err.message : 'The server could not be reached, so this may not have been saved.';
+        setActionError(message);
+        if (refused) await reload(); // this screen may be out of date
+        return message;
     }, [reload]);
 
     const saveLaunch = useCallback(async (request: () => Promise<void>) => {
@@ -61,13 +60,20 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
     }, [handleFailure]);
 
-    const addRemark = useCallback((remark: Remark) => {
-        savesMade.current++;
-        // A load can list a remark before the reply to the remark itself arrives.
-        setToday(previous => previous && !previous.remarks.some(listed => listed.id === remark.id)
-            ? { ...previous, remarks: [...previous.remarks, remark] }
-            : previous);
-    }, []);
+    const saveRemark = useCallback(async (request: () => Promise<Remark>) => {
+        setActionError(null);
+        try {
+            const remark = await request();
+            savesMade.current++;
+            // A load can list a remark before the reply to the remark itself arrives.
+            setToday(previous => previous && !previous.remarks.some(listed => listed.id === remark.id)
+                ? { ...previous, remarks: [...previous.remarks, remark] }
+                : previous);
+            return null;
+        } catch (err) {
+            return handleFailure(err);
+        }
+    }, [handleFailure]);
 
     const takeStep = useCallback(async (send: () => Promise<Today>) => {
         // The ref is set at once, so it catches a second tap that lands before React re-renders.
@@ -112,13 +118,13 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         actionError,
         clearActionError: () => setActionError(null),
         saveLaunch,
-        addRemark,
+        saveRemark,
         signInspection: (inspection: Inspection) => takeStep(() => postInspection(winchId, inspection)),
         recordSignOn: (traineeSn: string | null) => takeStep(() => postSignOn(winchId, traineeSn)),
         changeTrainee,
         recordCableCheck: () => takeStep(() => postCableCheck(winchId)),
         finishDay: (hours: number) => takeStep(() => postFinish(winchId, hours)),
-    }), [today, loadError, reload, isSaving, actionError, saveLaunch, addRemark, takeStep, changeTrainee, winchId]);
+    }), [today, loadError, reload, isSaving, actionError, saveLaunch, saveRemark, takeStep, changeTrainee, winchId]);
 
     return (
         <DayOpsContext.Provider value={value}>
