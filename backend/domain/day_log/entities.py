@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 
+from core.errors import Conflict
 from domain.launch.entities import Drum, Launch
 from domain.winch.entities import Counters
 
@@ -70,6 +71,13 @@ class DayProgress:
         if self.inspection:
             return "di_complete"
         return "default"
+
+    def require_under_way(self) -> None:
+        """Refuse anything that can only happen between the inspection and the finish."""
+        if not self.inspection:
+            raise Conflict("Today's inspection has not been signed yet.")
+        if self.finish:
+            raise Conflict("The day has already been finished.")
 
     def stage_for(self, operator_sn: str | None) -> Stage:
         """The screen this operator should see. Anyone but the operator signed on has to sign on first."""

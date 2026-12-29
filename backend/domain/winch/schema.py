@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from core.schemas import ORMModel
 from domain.day_log.entities import Stage
 from domain.launch.schema import LaunchView
+from domain.remark.schema import RemarkView
 from domain.user.schema import Person
 
 
@@ -44,6 +45,7 @@ class Today(BaseModel):
     cable_check_signed: bool
     signed_on: SignedOn | None
     launches: TodayLaunches
+    remarks: list[RemarkView]
 
 
 class ExportSignOn(BaseModel):
@@ -59,11 +61,12 @@ class ExportRepair(BaseModel):
 
 
 class ExportLaunch(BaseModel):
+    id: str
     number: int | None
     is_burn: bool
+    launched_at: datetime
     driver: Person
-    # Always empty until #156 saves them.
-    remarks: list[str] = []
+    # Always empty until #176 saves them.
     repairs: list[ExportRepair] = []
 
 
@@ -85,3 +88,4 @@ class WinchExport(BaseModel):
     cable_checked_by: Person | None
     sign_ons: list[ExportSignOn]
     launches: ExportLaunches
+    remarks: list[RemarkView]
