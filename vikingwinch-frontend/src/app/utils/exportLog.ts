@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import {saveAs} from 'file-saver';
 import winchLogTemplateUrl from '../../assets/winch_log.xltx?url';
+import {ukTime} from '../../core/ukTime';
 import {getExport} from '../../features/winch-ops/api/winchClient.ts';
 
 const CELLS = {
@@ -19,13 +20,6 @@ const MAX_SIGN_ONS = 5;
 const TRAINEE_ROW_HEIGHT = 3 * 12.8; // a line for each name, and one more for a name too long for its own
 const FIRST_SHEET_ROWS = 15;
 const OTHER_SHEET_ROWS = 20;
-
-const ukTime = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/London',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-});
 
 const getInitials = (name: string) => name.split(' ').map(n => n[0]).join('').toUpperCase();
 

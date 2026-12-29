@@ -4,15 +4,19 @@ import {RemarksPanel} from './RemarksPanel.tsx';
 import {postRemark} from '../api/remarksClient';
 import {ApiError} from '../../../core/http/fetchClient';
 import {deferred} from '../../../test/deferred';
-import type {DrumLaunchStatus} from '../types';
+import {makeLaunch, makeRemark} from '../../../test/today';
+import type {DrumLaunches, Remark} from '../../../core/types';
 
 vi.mock('../api/remarksClient', () => ({postRemark: vi.fn()}));
 
+const onAdded = vi.fn();
 const onRefused = vi.fn();
-const BOTH_DRUMS: DrumLaunchStatus = {leftLastRecord: {id: '1'}, rightLastRecord: {id: '2'}};
+const SAVED = makeRemark('saved');
+const BOTH_DRUMS: DrumLaunches = {left: [makeLaunch('0'), makeLaunch('1')], right: [makeLaunch('2')]};
 
-const renderPanel = (derived = BOTH_DRUMS) => render(<RemarksPanel winchId={7} onRefused={onRefused} derived={derived}/>);
-const field = () => screen.getByPlaceholderText('Enter launch remarks...');
+const renderPanel = (launches = BOTH_DRUMS) =>
+    render(<RemarksPanel winchId={7} launches={launches} onAdded={onAdded} onRefused={onRefused}/>);
+const field = () => screen.getByPlaceholderText('Enter remarks...');
 const type = (value: string) => fireEvent.change(field(), {target: {value}});
 const submit = async () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', {name: /Submit/})); });
@@ -21,7 +25,7 @@ const submit = async () => {
 describe('RemarksPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(postRemark).mockResolvedValue();
+        vi.mocked(postRemark).mockResolvedValue(SAVED);
     });
 
     it('adds the remark to the last launch on the left drum, then clears the text', async () => {
@@ -31,7 +35,25 @@ describe('RemarksPanel', () => {
         await submit();
 
         expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, '1', 'Late release');
+        expect(onAdded).toHaveBeenCalledExactlyOnceWith(SAVED);
         expect(field()).toHaveValue('');
+    });
+
+    it('adds the remark to no launch when that is chosen, even before the first launch', async () => {
+        renderPanel({left: [], right: []});
+        type('Windy');
+        fireEvent.click(screen.getByRole('button', {name: 'No launch'}));
+        expect(screen.queryByText('No launches yet')).not.toBeInTheDocument();
+
+        await submit();
+
+        expect(postRemark).toHaveBeenCalledExactlyOnceWith(7, null, 'Windy');
+    });
+
+    it('stops at the length the server allows', () => {
+        renderPanel();
+
+        expect(field()).toHaveAttribute('maxlength', '1000');
     });
 
     it('adds the remark to the last launch on the right drum when that is chosen', async () => {
@@ -45,7 +67,7 @@ describe('RemarksPanel', () => {
     });
 
     it('ignores a second tap while the first remark is being sent', async () => {
-        const reply = deferred();
+        const reply = deferred<Remark>();
         vi.mocked(postRemark).mockReturnValue(reply.promise);
         renderPanel();
         type('Late release');
@@ -55,7 +77,7 @@ describe('RemarksPanel', () => {
         await submit();
         expect(postRemark).toHaveBeenCalledOnce();
 
-        await act(async () => reply.resolve());
+        await act(async () => reply.resolve(SAVED));
         type('Another');
         expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
     });
@@ -71,6 +93,7 @@ describe('RemarksPanel', () => {
         await submit();
         expect(screen.getByText(message)).toBeInTheDocument();
         expect(field()).toHaveValue('Late release');
+        expect(onAdded).not.toHaveBeenCalled();
 
         await submit();
         expect(postRemark).toHaveBeenCalledTimes(2);
@@ -93,7 +116,7 @@ describe('RemarksPanel', () => {
     });
 
     it('cannot be sent with no launch on the drum or no text', () => {
-        renderPanel({leftLastRecord: null, rightLastRecord: {id: '2'}});
+        renderPanel({left: [], right: [makeLaunch('2')]});
         type('Late release');
         expect(screen.getByText('No launches yet')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();

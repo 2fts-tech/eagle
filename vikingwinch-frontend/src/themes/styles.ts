@@ -134,19 +134,19 @@ export const toggleContainerSx: SxProps<Theme> = {
   borderColor: 'surface.border',
 };
 
-export const getSlidingPillBackgroundSx = (isSecondOptionActive: boolean): SxProps<Theme> => ({
+export const getSlidingPillBackgroundSx = (activeIndex: number, options = 2): SxProps<Theme> => ({
   position: 'absolute',
   top: '4px',
   bottom: '4px',
   left: '4px',
-  width: 'calc(50% - 4px)',
+  width: `calc((100% - 8px) / ${options})`,
   boxSizing: 'border-box',
   borderRadius: '10px',
   backgroundColor: 'secondary.main',
   border: 1,
   borderColor: 'primary.main',
   transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
-  transform: isSecondOptionActive ? 'translateX(100%)' : 'translateX(0)',
+  transform: `translateX(${activeIndex * 100}%)`,
   zIndex: 0,
 });
 

@@ -26,7 +26,7 @@ export const ActiveDriverToggle: React.FC<Props> = ({
                 Active driver
             </Typography>
             <Box sx={toggleContainerSx}>
-                <Box sx={getSlidingPillBackgroundSx(isTraineeActive)}/>
+                <Box sx={getSlidingPillBackgroundSx(isTraineeActive ? 1 : 0)}/>
                 <ToggleButtonGroup
                     value={value}
                     exclusive

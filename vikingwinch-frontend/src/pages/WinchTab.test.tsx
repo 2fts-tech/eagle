@@ -9,7 +9,7 @@ import {getInitials} from '../core/http/peopleClient.ts';
 import {ApiError} from '../core/http/fetchClient.ts';
 import type {Stage, Today} from '../core/types';
 import {deferred} from '../test/deferred';
-import {BLOGGS, JONES, makeLaunch, makeToday} from '../test/today';
+import {BLOGGS, JONES, makeLaunch, makeRemark, makeToday} from '../test/today';
 
 vi.mock('../features/day-ops/api/dayOpsClient.ts');
 vi.mock('../features/launch-ops/api/launchClient.ts', () => ({
@@ -272,12 +272,31 @@ describe('WinchTab', () => {
         vi.mocked(postRemark).mockRejectedValue(new ApiError(404, 'Launch not found'));
         vi.mocked(getToday).mockResolvedValue(makeToday());
         await pressReachable('Remarks');
-        fireEvent.change(screen.getByPlaceholderText('Enter launch remarks...'), {target: {value: 'PLF'}});
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
 
         await pressReachable('Submit Remark');
 
         expect(screen.getByText('Launch not found')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: /Left Drum/, hidden: true})).toHaveTextContent('0 launches');
+    });
+
+    it('lists a saved remark without loading the day again, until its launch is undone', async () => {
+        await openTab(makeToday({
+            launches: {left: [makeLaunch('1')], right: []}, remarks: [makeRemark('a', {text: 'Windy'})],
+        }));
+        await pressReachable('Remarks');
+        vi.mocked(postRemark).mockResolvedValue(makeRemark('b', {text: 'Late release', launch_id: '1'}));
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'Late release'}});
+
+        await pressReachable('Submit Remark');
+
+        const listed = () => screen.getAllByRole('listitem', {hidden: true}).map(item => item.lastChild?.textContent);
+        expect(listed()).toEqual(['Late release', 'Windy']);
+        expect(getToday).toHaveBeenCalledOnce();
+
+        await press('− Undo Left');
+
+        expect(listed()).toEqual(['Windy']);
     });
 
     it('checks the finish hours against the inspection, then shows the finished day', async () => {

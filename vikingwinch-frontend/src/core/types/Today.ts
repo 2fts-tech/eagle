@@ -15,8 +15,15 @@ export interface Launch {
     is_burn: boolean;
     launched_at: string;
     driver_sn: string;
-    remarks: string[];
     repairs: Repair[];
+}
+
+export interface Remark {
+    id: string;
+    text: string;
+    /** Null if it is not about one launch. */
+    launch_id: string | null;
+    added_at: string;
 }
 
 export interface DrumLaunches {
@@ -55,4 +62,6 @@ export interface Today {
     cable_check_signed: boolean;
     signed_on: SignedOn | null;
     launches: DrumLaunches;
+    /** In the order they were added. */
+    remarks: Remark[];
 }

@@ -83,7 +83,7 @@ describe.each(['dark', 'light'] as const)('The %s theme', (scheme) => {
     });
 
     it('has a toggle whose chosen half can be read', () => {
-        const pill = getSlidingPillBackgroundSx(false) as { backgroundColor: string };
+        const pill = getSlidingPillBackgroundSx(0) as { backgroundColor: string };
         const chosen = (slidingPillSx as Record<string, States>)['& .MuiToggleButton-root']['&.Mui-selected'];
         expect(contrast(chosen.color, pill.backgroundColor)).toBeGreaterThanOrEqual(READABLE);
     });

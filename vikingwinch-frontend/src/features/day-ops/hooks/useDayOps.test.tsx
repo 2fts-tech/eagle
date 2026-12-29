@@ -8,7 +8,7 @@ import {getToday, postCableCheck, postFinish, postInspection, postSignOn} from '
 import {ApiError} from '../../../core/http/fetchClient';
 import type {Today} from '../../../core/types';
 import {deferred} from '../../../test/deferred';
-import {BLOGGS, JONES, makeToday} from '../../../test/today';
+import {BLOGGS, JONES, makeRemark, makeToday} from '../../../test/today';
 
 vi.mock('../api/dayOpsClient');
 
@@ -187,6 +187,56 @@ describe('useDayOps', () => {
         await act(() => day.current.saveLaunch(() => Promise.reject(error)));
 
         expect(day.current).toMatchObject({actionError: message, today});
+    });
+
+    const OLD = makeRemark('old');
+    const NEW = makeRemark('new');
+
+    it('adds a saved remark to the day without loading it again, and leaves the launch lists alone', async () => {
+        const before = makeToday({remarks: [OLD]});
+        vi.mocked(getToday).mockResolvedValue(before);
+        const day = await renderDay();
+
+        act(() => day.current.addRemark(NEW));
+
+        expect(day.current.today?.remarks).toEqual([OLD, NEW]);
+        expect(day.current.today?.launches).toBe(before.launches);
+        expect(getToday).toHaveBeenCalledOnce();
+    });
+
+    it('shows a remark once when a load listed it before its own reply came', async () => {
+        vi.mocked(getToday).mockResolvedValue(makeToday({remarks: [OLD, NEW]}));
+        const day = await renderDay();
+
+        act(() => day.current.addRemark({...NEW}));
+
+        expect(day.current.today?.remarks).toEqual([OLD, NEW]);
+    });
+
+    it('loads again when a remark is saved during a load, as the load may have missed it', async () => {
+        const day = await renderDay();
+        const older = deferred<Today>();
+        vi.mocked(getToday).mockReturnValueOnce(older.promise).mockResolvedValueOnce(makeToday({remarks: [NEW]}));
+        act(() => { void day.current.reload(); });
+
+        act(() => day.current.addRemark(NEW));
+        await act(async () => older.resolve(NOON));
+
+        expect(day.current.today?.remarks).toEqual([NEW]);
+        expect(getToday).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps a remark that was saved while a step was being sent, as the reply may have missed it', async () => {
+        vi.mocked(getToday).mockResolvedValue(NOON);
+        const reply = deferred<Today>();
+        vi.mocked(postCableCheck).mockReturnValue(reply.promise);
+        const day = await renderDay();
+        act(() => { void day.current.recordCableCheck(); });
+
+        act(() => day.current.addRemark(NEW));
+        await act(async () => reply.resolve(makeToday()));
+
+        expect(day.current.today?.remarks).toEqual([NEW]);
     });
 
     it('ignores a second tap while the first is being sent', async () => {

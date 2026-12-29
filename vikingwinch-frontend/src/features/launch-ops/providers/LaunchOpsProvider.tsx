@@ -93,6 +93,7 @@ export const LaunchOpsProvider: React.FC<LaunchOpsProviderProps> = ({
     return (
         <LaunchOpsContext.Provider
             value={{
+                launches: state,
                 derived,
                 pendingDrums,
                 executeLaunch,

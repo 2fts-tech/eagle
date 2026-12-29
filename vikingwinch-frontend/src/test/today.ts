@@ -1,4 +1,4 @@
-import type {Launch, Person, Today} from '../core/types';
+import type {Launch, Person, Remark, Today} from '../core/types';
 
 export const JONES: Person = {service_no: 'OP1', name: 'Geronimo Jones'};
 export const BLOGGS: Person = {service_no: 'OP2', name: 'Charlie Bloggs'};
@@ -9,8 +9,15 @@ export const makeLaunch = (id: string, overrides: Partial<Launch> = {}): Launch 
     is_burn: false,
     launched_at: '2026-09-16T10:00:00Z',
     driver_sn: JONES.service_no,
-    remarks: [],
     repairs: [],
+    ...overrides,
+});
+
+export const makeRemark = (id: string, overrides: Partial<Remark> = {}): Remark => ({
+    id,
+    text: 'PLF',
+    launch_id: null,
+    added_at: '2026-09-16T10:05:00Z',
     ...overrides,
 });
 
@@ -25,5 +32,6 @@ export const makeToday = (overrides: Partial<Today> = {}): Today => ({
     cable_check_signed: true,
     signed_on: {operator: JONES, trainee_sn: null},
     launches: {left: [], right: []},
+    remarks: [],
     ...overrides,
 });

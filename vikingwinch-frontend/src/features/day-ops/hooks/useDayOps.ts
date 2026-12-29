@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Inspection, Today } from '../../../core/types';
+import type { Inspection, Remark, Today } from '../../../core/types';
 
 export interface DayOpsContextType {
     /** Null until the first load succeeds. A failed reload keeps the last one. */
@@ -14,6 +14,8 @@ export interface DayOpsContextType {
     clearActionError: () => void;
     /** Sends a launch or an undo. Never throws. A failure is in `actionError`, and a refusal loads the day again. */
     saveLaunch: (request: () => Promise<void>) => Promise<void>;
+    /** Adds a remark that has been saved to the day on the screen. */
+    addRemark: (remark: Remark) => void;
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;

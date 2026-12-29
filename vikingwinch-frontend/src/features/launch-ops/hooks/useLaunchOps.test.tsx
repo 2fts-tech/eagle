@@ -115,6 +115,7 @@ describe('useLaunchOps', () => {
 
         expect(removeLaunchFromDb).toHaveBeenCalledExactlyOnceWith(1, '3');
         expect(getOpsContext().derived.leftLastRecord?.id).toBe('1');
+        expect(getOpsContext().launches).toEqual({left: [makeLaunch('1')], right: [makeLaunch('2')]});
         expect(screen.getByTestId('right-total')).toHaveTextContent('1');
     });
 

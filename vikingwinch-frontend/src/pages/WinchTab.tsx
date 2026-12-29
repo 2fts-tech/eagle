@@ -27,9 +27,9 @@ interface WinchTabProps {
 /** The screen for the stage the server says the day has reached. */
 const StageScreen = ({today}: { today: Today }) => {
     const {squadronId, operatorSn, winchId} = useSessionIdentity();
-    const {derived} = useLaunchOps();
+    const {launches, derived} = useLaunchOps();
     const {activeLauncherSn, setActiveLauncher} = useTraineeOps();
-    const {reload, isSaving, actionError, signInspection, changeTrainee, recordCableCheck} = useDayOps();
+    const {reload, isSaving, actionError, addRemark, signInspection, changeTrainee, recordCableCheck} = useDayOps();
 
     switch (today.stage) {
         case 'inspection':
@@ -49,7 +49,13 @@ const StageScreen = ({today}: { today: Today }) => {
                     isSigningCableCheck={isSaving}
                     onSignCableCheck={recordCableCheck}
                 >
-                    <RemarksRepairsPanel winchId={winchId} onRefused={reload} derived={derived}/>
+                    <RemarksRepairsPanel
+                        winchId={winchId}
+                        launches={launches}
+                        remarks={today.remarks}
+                        onAdded={addRemark}
+                        onRefused={reload}
+                    />
                     {/* Finish Day fills the row when it is the only one in it. */}
                     <Stack direction="row" spacing={2}>
                         <TraineePanel
