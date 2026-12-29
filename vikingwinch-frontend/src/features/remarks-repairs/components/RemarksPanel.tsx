@@ -1,10 +1,10 @@
 import React, {useState} from 'react';
-import {Alert, Box, Button, TextField, Typography} from '@mui/material';
+import {Alert, Button, Stack, TextField, Typography} from '@mui/material';
 import {type DrumChoice, DrumToggleGroup} from './DrumToggleGroup';
 import {postRemark} from '../api/remarksClient';
 import {ApiError} from '../../../core/http/fetchClient';
 import type {DrumLaunches, Remark} from '../../../core/types';
-import {darkTextFieldStyles, responsiveActionRowSx} from '../../../themes/styles.ts';
+import {darkTextFieldStyles} from '../../../themes/styles.ts';
 
 const MAX_LENGTH = 1000; // the server refuses more
 
@@ -64,10 +64,8 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, launches, o
                 slotProps={{htmlInput: {maxLength: MAX_LENGTH}}}
                 sx={darkTextFieldStyles}
             />
-            <Box sx={{...responsiveActionRowSx, mt: 2}}>
-                <Box sx={{flex: 1}}>
-                    <DrumToggleGroup value={drum} onChange={setDrum} />
-                </Box>
+            <Stack spacing={2} sx={{mt: 2}}>
+                <DrumToggleGroup value={drum} onChange={setDrum} />
 
                 {launchId === undefined && (
                     <Typography variant="subtitle2">
@@ -84,7 +82,7 @@ export const RemarksPanel: React.FC<RemarksPanelProps> = ({ winchId, launches, o
                 >
                     {isSubmitting ? 'Submitting...' : 'Submit Remark'}
                 </Button>
-            </Box>
+            </Stack>
         </>
     );
 };

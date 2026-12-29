@@ -257,25 +257,6 @@ export const responsiveToolbarSx: SxProps<Theme> = {
   width: '100%',
 };
 
-export const responsiveActionRowSx: SxProps<Theme> = {
-  display: 'flex',
-  alignItems: {xs: 'stretch', sm: 'center'},
-  flexDirection: {xs: 'column', sm: 'row'},
-  gap: 2,
-  width: '100%',
-  '& > *': {
-    minWidth: 0,
-    width: {xs: '100%', sm: 'auto'},
-  },
-  '& > :first-of-type': {
-    flex: {sm: 1},
-  },
-  '& .MuiButton-root': {
-    width: {xs: '100%', sm: 'auto'},
-    flexShrink: 0,
-  },
-};
-
 export const compactAppBarSx: SxProps<Theme> = {
   bgcolor: 'surface.card',
   backgroundImage: 'none',
