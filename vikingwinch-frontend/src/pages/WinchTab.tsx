@@ -12,7 +12,7 @@ import {LaunchOpsProvider} from '../features/launch-ops/providers/LaunchOpsProvi
 import {useLaunchOps} from '../features/launch-ops/hooks/useLaunchOps.ts';
 import {LaunchPanel} from '../features/launch-ops/components/LaunchPanel';
 import {postRemark} from '../features/remarks-repairs/api/remarksClient.ts';
-import {RemarksRepairsPanel} from '../features/remarks-repairs/components/RemarksRepairsPanel.tsx';
+import {RemarksPanel} from '../features/remarks-repairs/components/RemarksPanel.tsx';
 import {TraineeOpsProvider} from '../features/trainee-ops/providers/TraineeOpsProvider.tsx';
 import {useTraineeOps} from '../features/trainee-ops/hooks/useTraineeOps.ts';
 import {TraineePanel} from '../features/trainee-ops/components/TraineePanel.tsx';
@@ -50,7 +50,7 @@ const StageScreen = ({today}: { today: Today }) => {
                     isSigningCableCheck={isSaving}
                     onSignCableCheck={recordCableCheck}
                 >
-                    <RemarksRepairsPanel
+                    <RemarksPanel
                         launches={launches}
                         pendingDrums={pendingDrums}
                         remarks={today.remarks}

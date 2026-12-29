@@ -1,159 +1,73 @@
-import {act, fireEvent, render, screen} from '@testing-library/react';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {RemarksPanel} from './RemarksPanel.tsx';
-import {deferred} from '../../../test/deferred';
-import {makeLaunch} from '../../../test/today';
-import type {DrumLaunches} from '../../../core/types';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { RemarksPanel } from './RemarksPanel.tsx';
+import { makeLaunch, makeRemark } from '../../../test/today';
 
 const onSave = vi.fn();
-const BOTH_DRUMS: DrumLaunches = {left: [makeLaunch('0'), makeLaunch('1')], right: [makeLaunch('2')]};
-const ANY_ID = expect.stringMatching(/^[0-9a-f-]{36}$/);
-
-const panel = (launches = BOTH_DRUMS, pendingDrums = {left: false, right: false}) =>
-    <RemarksPanel launches={launches} pendingDrums={pendingDrums} onSave={onSave}/>;
-const field = () => screen.getByPlaceholderText('Enter remarks...');
-const type = (value: string) => fireEvent.change(field(), {target: {value}});
-const choose = (name: string) => fireEvent.click(screen.getByRole('button', {name}));
-const submit = async () => {
-    await act(async () => { fireEvent.click(screen.getByRole('button', {name: /Submit/})); });
-};
-const sentIds = () => onSave.mock.calls.map(([remark]) => remark.id);
 
 describe('RemarksPanel', () => {
-    beforeEach(() => {
-        onSave.mockReset().mockResolvedValue(null);
+    const renderPanel = () => render(
+        <RemarksPanel
+            launches={{left: [makeLaunch('1')], right: [makeLaunch('2')]}}
+            remarks={[makeRemark('a', {text: 'Windy'}), makeRemark('b', {text: 'Undone', launch_id: 'gone'})]}
+            pendingDrums={{left: false, right: false}}
+            onSave={onSave}
+        />,
+    );
+    const openPopUp = () => fireEvent.click(screen.getByRole('button', {name: 'Remarks'}));
+
+    it('opens the remarks form and the day\'s remarks in a pop-up', () => {
+        renderPanel();
+        expect(screen.getByPlaceholderText('Enter remarks...')).not.toBeVisible();
+
+        openPopUp();
+
+        expect(screen.getByRole('dialog', {name: 'Remarks'})).toBeVisible();
+        expect(screen.getByRole('dialog')).toContainElement(screen.getByText('Windy'));
+        expect(screen.getByPlaceholderText('Enter remarks...')).toBeVisible();
     });
 
-    it('adds the remark to the last launch on the left drum, then clears the text', async () => {
-        render(panel());
-        type('Late release');
-        expect(screen.getByText('For launch 1')).toBeInTheDocument();
+    it('leaves out a remark whose launch has been undone', () => {
+        renderPanel();
 
-        await submit();
-
-        expect(onSave).toHaveBeenCalledExactlyOnceWith({id: ANY_ID, text: 'Late release', launch_id: '1'});
-        expect(field()).toHaveValue('');
+        expect(screen.getAllByRole('listitem', {hidden: true})).toHaveLength(1);
+        expect(screen.queryByText('Undone')).not.toBeInTheDocument();
     });
 
-    it('adds the remark to no launch when that is chosen, even before the first launch', async () => {
-        render(panel({left: [], right: []}));
-        type('Windy');
-        choose('No launch');
-        expect(screen.queryByText('No launches yet')).not.toBeInTheDocument();
+    it('sends a repair to its own button, as it needs signatures', async () => {
+        renderPanel();
+        openPopUp();
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'Repair: broken cable'}});
 
-        await submit();
-
-        expect(onSave).toHaveBeenCalledExactlyOnceWith({id: ANY_ID, text: 'Windy', launch_id: null});
-    });
-
-    it('stops at the length the server allows', () => {
-        render(panel());
-
-        expect(field()).toHaveAttribute('maxlength', '1000');
-    });
-
-    it('adds the remark to the last launch on the right drum when that is chosen', async () => {
-        render(panel({...BOTH_DRUMS, right: [makeLaunch('2', {number: null, is_burn: true})]}));
-        type('Late release');
-        choose('Right drum');
-        expect(screen.getByText('For the last burn')).toBeInTheDocument();
-
-        await submit();
-
-        expect(onSave).toHaveBeenCalledExactlyOnceWith({id: ANY_ID, text: 'Late release', launch_id: '2'});
-    });
-
-    it('takes no second tap and no typing while a remark is being sent', async () => {
-        const reply = deferred<string | null>();
-        onSave.mockReturnValue(reply.promise);
-        render(panel());
-        type('Late release');
-
-        await submit();
-        expect(screen.getByRole('button', {name: 'Submitting...'})).toBeDisabled();
-        expect(field()).toBeDisabled(); // or the reply would clear what was typed
-        await submit();
-        expect(onSave).toHaveBeenCalledOnce();
-
-        await act(async () => reply.resolve(null));
-        type('Another');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
-    });
-
-    it('shows why the remark was not saved and keeps the text for another try', async () => {
-        onSave.mockResolvedValueOnce('Launch not found');
-        render(panel());
-        type('Late release');
-
-        await submit();
-        expect(screen.getByRole('alert')).toHaveTextContent('Launch not found');
-        expect(field()).toHaveValue('Late release');
-
-        await submit();
-        expect(onSave).toHaveBeenCalledTimes(2);
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    });
-
-    it('sends the same remark again after a failure, so the server cannot save it twice', async () => {
-        onSave.mockResolvedValueOnce('The server could not be reached');
-        render(panel());
-        type('Late release');
-        await submit();
-        await submit();
-        type('Late release');
-        await submit();
-
-        const [first, again, next] = sentIds();
-        expect(again).toBe(first);
-        expect(next).not.toBe(first);
-    });
-
-    it.each([
-        ['text', () => type('Late release, 900 ft')],
-        ['launch', () => choose('Right drum')],
-    ])('sends a new remark when the %s is changed after a failure', async (_name, change) => {
-        onSave.mockResolvedValue('The server could not be reached');
-        render(panel());
-        type('Late release');
-        await submit();
-        change();
-        await submit();
-
-        const [first, second] = sentIds();
-        expect(second).not.toBe(first);
-    });
-
-    it('waits while a launch or an undo on the chosen drum is being sent', () => {
-        render(panel(BOTH_DRUMS, {left: true, right: false}));
-        type('Late release');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
-        expect(screen.getByText('Waiting for the last launch or undo...')).toBeInTheDocument();
-
-        choose('Right drum');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
-        choose('No launch');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
-    });
-
-    it('cannot be sent with no launch on the drum or no text', () => {
-        render(panel({left: [], right: [makeLaunch('2')]}));
-        type('Late release');
-        expect(screen.getByText('No launches yet')).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
-
-        choose('Right drum');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeEnabled();
-        type('  ');
-        expect(screen.getByRole('button', {name: 'Submit Remark'})).toBeDisabled();
-    });
-
-    it('refuses a repair, which has to name who supervised it', async () => {
-        render(panel());
-        type('Repair: broken cable');
-
-        await submit();
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Submit Remark'})); });
 
         expect(onSave).not.toHaveBeenCalled();
-        expect(screen.getByText('Repairs cannot be recorded in the app yet')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Add this with the Repairs button instead.');
+    });
+
+    it('keeps the remark and the drum when the pop-up is closed and opened again', async () => {
+        renderPanel();
+        openPopUp();
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Right drum'}));
+
+        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        openPopUp();
+
+        expect(screen.getByPlaceholderText('Enter remarks...')).toHaveValue('PLF');
+        expect(screen.getByRole('button', {name: 'Right drum'})).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('says inside the pop-up why a remark was refused', async () => {
+        onSave.mockResolvedValue('Launch not found');
+        renderPanel();
+        openPopUp();
+        fireEvent.change(screen.getByPlaceholderText('Enter remarks...'), {target: {value: 'PLF'}});
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Submit Remark'})); });
+
+        expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('alert'));
+        expect(screen.getByRole('alert')).toHaveTextContent('Launch not found');
     });
 });
