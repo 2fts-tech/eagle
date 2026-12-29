@@ -176,6 +176,17 @@ describe('RepairsPanel', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('lets the operator close the reason, as a repair someone else has signed has no Delete to try again', async () => {
+        onDelete.mockResolvedValue('Someone else has signed this repair, so it cannot be deleted.');
+        renderPanel([makeRepair('a', {text: 'New rope'})]);
+        openPopUp();
+        await press('New rope', 'Delete');
+
+        await press('New rope', 'Close');
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('keeps what was typed when the pop-up is closed and opened again', async () => {
         renderPanel();
         openPopUp();

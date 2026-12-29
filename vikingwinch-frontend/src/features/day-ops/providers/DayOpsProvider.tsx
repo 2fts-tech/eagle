@@ -45,10 +45,10 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }, [reload]);
 
     /** Returns what it tells the operator. */
-    const handleFailure = useCallback(async (err: unknown) => {
+    const handleFailure = useCallback(async (err: unknown, action = 'saved') => {
         console.error('Failed to save', err);
         const refused = err instanceof ApiError;
-        const message = refused ? err.message : 'The server could not be reached, so this may not have been saved.';
+        const message = refused ? err.message : `The server could not be reached, so this may not have been ${action}.`;
         setActionError(message);
         if (refused) await reload(); // this screen may be out of date
         return message;
@@ -66,7 +66,7 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     /** Sends a change and makes it to the day on the screen. Resolves to why it was not saved, or null. */
     const saveChange = useCallback(async <Reply,>(
-        request: () => Promise<Reply>, change: (day: Today, reply: Reply) => Today,
+        request: () => Promise<Reply>, change: (day: Today, reply: Reply) => Today, action?: string,
     ) => {
         setActionError(null);
         try {
@@ -75,7 +75,7 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setToday(previous => previous && change(previous, reply));
             return null;
         } catch (err) {
-            return handleFailure(err);
+            return handleFailure(err, action);
         }
     }, [handleFailure]);
 
@@ -86,7 +86,7 @@ export const DayOpsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (day, repair) => ({ ...day, repairs: withAdded(day.repairs, repair) })), [saveChange]);
 
     const removeRepair = useCallback((repairId: string, request: () => Promise<void>) => saveChange(request,
-        day => ({ ...day, repairs: day.repairs.filter(({ id }) => id !== repairId) })), [saveChange]);
+        day => ({ ...day, repairs: day.repairs.filter(({ id }) => id !== repairId) }), 'deleted'), [saveChange]);
 
     const takeStep = useCallback(async (send: () => Promise<Today>) => {
         // The ref is set at once, so it catches a second tap that lands before React re-renders.

@@ -62,6 +62,7 @@ A launch and a load can overlap, and the load's reply may then miss the launch.
 `DayOpsProvider` counts saved launches and undos. If one was saved while a load
 was being sent, it loads again. If one was saved while a step was being sent, it
 keeps its own list of launches, as long as the day and the stage are the same.
+Remarks and repairs are counted and kept in the same way.
 
 Counts, last launch times and the last drum used are worked out from the lists
 with `useMemo`. They are never stored.

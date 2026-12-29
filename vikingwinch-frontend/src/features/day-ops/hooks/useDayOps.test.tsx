@@ -273,6 +273,16 @@ describe('useDayOps', () => {
         expect(getToday).toHaveBeenCalledOnce();
     });
 
+    it('keeps a repair whose delete got no reply, and says that it may not have been deleted', async () => {
+        vi.mocked(getToday).mockResolvedValue(makeToday({repairs: [makeRepair('a')]}));
+        const day = await renderDay();
+
+        await act(async () => { await day.current.removeRepair('a', () => Promise.reject(new TypeError('Failed to fetch'))); });
+
+        expect(day.current.actionError).toBe('The server could not be reached, so this may not have been deleted.');
+        expect(day.current.today?.repairs).toEqual([makeRepair('a')]);
+    });
+
     it('does not bring a deleted repair back with a load or a step that was sent before it', async () => {
         const listed = makeToday({repairs: [makeRepair('a')]});
         vi.mocked(getToday).mockResolvedValue(listed);

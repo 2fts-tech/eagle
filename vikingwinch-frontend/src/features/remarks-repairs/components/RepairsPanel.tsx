@@ -41,7 +41,7 @@ const Signatures = ({repair: {worker, supervisor, can_delete}, onDelete}: Signat
         <>
             <Typography variant="body2">Worker: {worker?.name ?? 'Not signed yet'}</Typography>
             <Typography variant="body2">Supervisor: {supervisor?.name ?? 'Not signed yet'}</Typography>
-            {error && <Alert severity="error" sx={{mt: 1}}>{error}</Alert>}
+            {error && <Alert severity="error" onClose={() => setError(null)} sx={{mt: 1}}>{error}</Alert>}
             {can_delete && (
                 <Button color="error" disabled={isDeleting} onClick={handleDelete} sx={{textTransform: 'none', px: 0, minWidth: 0}}>
                     {isDeleting ? 'Deleting...' : 'Delete'}

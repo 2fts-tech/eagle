@@ -398,7 +398,7 @@ describe('WinchTab', () => {
         const repair = within(screen.getByRole('listitem'));
         expect(repair.getByRole('alert')).toHaveTextContent(message);
         expect(repair.getByText('Supervisor: Charlie Bloggs')).toBeInTheDocument();
-        expect(repair.queryByRole('button')).not.toBeInTheDocument();
+        expect(repair.queryByRole('button', {name: 'Delete'})).not.toBeInTheDocument();
     });
 
     it('still says that a repair was not saved when the pop-up was closed before the connection failed', async () => {
