@@ -1,11 +1,13 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
-from core.errors import Forbidden
+from core.errors import Forbidden, NotFound
+from core.principal import Principal
 from database.firestore import TransactionRunner
 from domain.repositories import Repos
 from domain.user.entities import NewUser, User
 from domain.user.identity import ClerkProfile
+from domain.user.schema import Initials
 
 
 class UserService:
@@ -26,6 +28,13 @@ class UserService:
         """Add or update the user for a Clerk login from their Clerk profile."""
         profile = await self._fetch_clerk_profile(subject)
         return await self._tx.run(lambda repos: self._link(repos, subject, profile))
+
+    async def initials(self, principal: Principal, service_no: str) -> Initials:
+        """Someone in the caller's squadron. The refusal does not say whether the number exists elsewhere."""
+        user = await self._tx.read(lambda repos: repos.users.get(service_no))
+        if user is None or user.squadron_id != principal.squadron_id:
+            raise NotFound("No one in your squadron has that number. Check it.")
+        return Initials(initials="".join(f"{name[0]}." for name in user.name.upper().split()))
 
     async def _find(self, repos: Repos, subject: str) -> User | None:
         users = await repos.users.list_by_auth_subject(subject)

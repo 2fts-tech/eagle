@@ -12,6 +12,7 @@ from domain.home.router import router as home_router
 from domain.launch.router import router as launch_router
 from domain.winch.router import router as winch_router
 from domain.reset.router import router as reset_router
+from domain.user.router import router as user_router
 
 NO_STORE = {"Cache-Control": "no-store"}
 
@@ -102,3 +103,4 @@ app.include_router(home_router)
 app.include_router(launch_router)
 app.include_router(winch_router)
 app.include_router(reset_router)
+app.include_router(user_router)

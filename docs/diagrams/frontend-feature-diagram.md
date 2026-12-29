@@ -29,7 +29,7 @@ flowchart TD
     end
 
    subgraph core["core/ (Core Shared Layer)"]
-      core_main["core/ (http, types)"]
+      core_main["core/ (components, http, types)"]
     end
 
    app -->|" ALLOWED "| features
@@ -153,8 +153,9 @@ flowchart TD
             launch_panel["LaunchPanel (launch-ops)"]
             remarks_panel["RemarksRepairsPanel (remarks-repairs)"]
             finish_panel["FinishDayPanel (day-ops)"]
-            trainee_wing["TraineeWing (trainee-ops)"]
+            trainee_panel["TraineePanel (trainee-ops)"]
 
+            launch_panel --> trainee_panel
             launch_panel --> remarks_panel
             launch_panel --> finish_panel
         end
@@ -163,7 +164,6 @@ flowchart TD
     Content -->|"stage: 'inspection'"| di_panel
     Content -->|"stage: 'sign_on'"| signon_panel
     Content -->|"stage: 'launch'"| launch_panel
-    Content -->|"stage: 'launch', with a trainee"| trainee_wing
     Content -->|"stage: 'finished'"| skylog_panel
 ```
 
@@ -181,7 +181,9 @@ loads.
    screen follows from the reply.
 3. **Active driver:** `TraineeOpsProvider` holds who is driving. `WinchTab`
    passes it to `LaunchOpsProvider`, so launches are recorded under the right
-   person without `launch-ops` importing `trainee-ops`.
+   person without `launch-ops` importing `trainee-ops`. Changing the trainee signs
+   the operator on again, so `WinchTab` passes `TraineePanel` that step from
+   `useDayOps()`, which first checks that nobody else has signed on since. The form is in `core/components/`, because `SignOnPanel` has it too.
 4. **Launches:** `LaunchOpsProvider` starts from the launches in `today` and adds
    or removes one after each launch or undo. It sends them through `saveLaunch`
    from `useDayOps()`, which shows a failure and loads the day again after a
@@ -198,5 +200,5 @@ loads.
 | `day-ops` | `src/features/day-ops/` | None, holds `today` from the API | Loading the day, its four steps, `SignOnPanel`, `FinishDayPanel`, `SkylogValues` |
 | `launch-ops` | `src/features/launch-ops/` | `launchReducer.ts` | Launch and undo, launch counts, `LaunchPanel`, `DrumControl` |
 | `remarks-repairs` | `src/features/remarks-repairs/` | None | Sending a remark, `RemarksRepairsPanel` |
-| `trainee-ops` | `src/features/trainee-ops/` | None, holds the active driver | Who is driving, `TraineeWing` |
+| `trainee-ops` | `src/features/trainee-ops/` | None, holds the active driver | Who is driving, `TraineePanel` with the form to change the trainee |
 | `winch-ops` | `src/features/winch-ops/` | None | `WinchSelectPanel`, `DailyInspectionPanel`, the export request, the development reset |

@@ -5,7 +5,6 @@ interface Props {
     operatorSn: string;
     operatorName: string;
     traineeSn: string | null;
-    traineeName?: string;
     value: string;
     onChange: (sn: string) => void;
 }
@@ -14,7 +13,6 @@ export const ActiveDriverToggle: React.FC<Props> = ({
                                                         operatorSn,
                                                         operatorName,
                                                         traineeSn,
-                                                        traineeName,
                                                         value,
                                                         onChange
                                                     }) => {
@@ -37,7 +35,7 @@ export const ActiveDriverToggle: React.FC<Props> = ({
                     sx={slidingPillSx}
                 >
                     <ToggleButton value={operatorSn}>{operatorName}</ToggleButton>
-                    <ToggleButton value={traineeSn}>{traineeName ?? 'Trainee'}</ToggleButton>
+                    <ToggleButton value={traineeSn}>{traineeSn}</ToggleButton>
                 </ToggleButtonGroup>
             </Box>
         </Stack>

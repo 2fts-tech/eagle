@@ -84,7 +84,7 @@ Each invitation must carry this `public_metadata`, which Clerk copies onto the n
 
 | Field | Required | Meaning |
 |---|---|---|
-| `operator_sn` | Yes | The operator's service number; becomes the ID of their record in `users`, so it cannot contain a slash. The legacy key `service_no` is accepted as a fallback. |
+| `operator_sn` | Yes | The operator's service number; becomes the ID of their record in `users`, so it cannot contain a slash. Use capitals and no spaces, or nobody can add them as a trainee. The legacy key `service_no` is accepted as a fallback. |
 | `squadron_id` | Yes | Must match the ID of a record in `squadrons` exactly, including capitals. |
 
 The Clerk user must also have a non-empty first and last name; together they become the user's `name`.
@@ -187,8 +187,11 @@ Every endpoint under `/winches/{winch_id}` makes this check, except the two for 
 
 - An individual-operator principal may act only as the operator represented by its token.
 - No endpoint lists the operators in a squadron. A winch's day names only the
-  operator and trainee signed on to it, and an export only the people in that
-  day's records.
+  operator signed on to it, with just the service number of their trainee. An
+  export names only the people in that day's records.
+- `GET /people/{service_no}` gives only the initials of someone in the caller's
+  squadron, so an operator can check a trainee's number. Every other number gets
+  the same `404`, which does not say whether it belongs to another squadron.
 
 `launch_operator` decides who a launch may be recorded under. Once
 someone has signed on to the winch that day, only the latest person to sign on

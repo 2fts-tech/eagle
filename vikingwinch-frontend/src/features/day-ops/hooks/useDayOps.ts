@@ -17,6 +17,7 @@ export interface DayOpsContextType {
     /** The steps never throw. They resolve to whether they were saved, and a failure is in `actionError`. */
     signInspection: (inspection: Inspection) => Promise<boolean>;
     recordSignOn: (traineeSn: string | null) => Promise<boolean>;
+    changeTrainee: (traineeSn: string | null) => Promise<boolean>;
     recordCableCheck: () => Promise<boolean>;
     finishDay: (hours: number) => Promise<boolean>;
 }

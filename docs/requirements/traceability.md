@@ -23,7 +23,7 @@ tested.
 | Authorization | same squadron; different squadron; unknown winch; operator from another squadron; another operator in the same squadron | Decision table, boundary/error guessing |
 | Winch selection/status | empty squadron; one/multiple winches; duplicate tab attempt; default, DI complete, in-use, and finished statuses; failed load and retry | State transition testing, equivalence classes |
 | DI | missing values; zero; decimal drum values; negative values; malformed hours; cloud values missing; changed one drum; changed both drums; second DI on the same day | Boundary value analysis, input partitioning, state testing |
-| Sign-on | no trainee; valid trainee; current operator as trainee; reload existing log; cross-squadron operator or trainee; before DI; after finish | Decision table, data-flow testing |
+| Sign-on | no trainee; valid trainee; unknown number; wrong initials; trainee changed or removed after signing on; current operator as trainee; reload existing log; cross-squadron operator or trainee; before DI; after finish | Decision table, data-flow testing |
 | Cable check/launch gate | launch before cable check; after cable check; after finish; left/right drum; first and subsequent numbered launch; burn; undo; undo of a launch that is no longer the latest; undo after finish | State transition, concurrency, pairwise drum/burn combinations |
 | Corrections | neither drum differs; left only; right only; both; no brought-forward number; negative; maximum integer; failure part way through the DI | Boundary value analysis, transaction/atomicity testing |
 | Remarks/repairs | no previous launch; empty text; normal remark; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
@@ -99,9 +99,7 @@ address or discuss in the portfolio:
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
   should show a successful run rather than only citing the YAML definition.
-- the app cannot choose a trainee (FR-014) or add a repair (FR-026, FR-027)
-  until people can be entered by service number, although the API accepts and
-  tests the trainee;
+- the app cannot add a repair (FR-026, FR-027) until #176;
 - shared-device isolation and administrative role workflows are target features
   not yet evidenced by the current implementation;
 - the exact applicable MOD JSP documents and compliance ownership still need

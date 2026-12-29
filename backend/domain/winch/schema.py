@@ -24,7 +24,7 @@ class BroughtForward(DrumNumbers):
 
 class SignedOn(BaseModel):
     operator: Person
-    trainee: Person | None
+    trainee_sn: str | None  # never with a name, which the app must not show
 
 
 class TodayLaunches(BaseModel):

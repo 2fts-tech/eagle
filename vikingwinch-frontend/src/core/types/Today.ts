@@ -39,7 +39,8 @@ export interface Inspection {
 
 export interface SignedOn {
     operator: Person;
-    trainee: Person | null;
+    /** Never with a name, which the app must not show. */
+    trainee_sn: string | null;
 }
 
 /** Everything a winch tab shows, and which screen to show it on. */

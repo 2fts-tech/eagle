@@ -33,7 +33,7 @@ findings, and the coursework portfolio.
 | ID | Priority | Requirement | Acceptance condition |
 |---|---|---|---|
 | FR-013 | Must | After DI, the operator shall be able to sign on to the selected winch. | The operator, time and optional trainee are added to the `sign_ons` of the winch's day. |
-| FR-014 | Should | The operator shall be able to select an optional trainee from operators in the same squadron. | The current operator is not offered as trainee and the selected trainee is persisted in the sign-on record. The API refuses the current operator, an unknown person, or someone from another squadron with HTTP 400. |
+| FR-014 | Should | The operator shall be able to add an optional trainee from the same squadron by their service number, and to change or remove them after signing on. | The operator confirms the trainee's initials before the trainee is persisted in the sign-on record. An unknown number and someone from another squadron are refused with the same message. The operator's own number is refused too. The API refuses all three at sign-on with HTTP 400. The app shows the trainee's service number and never their name, which is only in the exported spreadsheet. |
 | FR-015 | Should | On reload, the application shall restore the latest sign-on and trainee state for the selected winch and day. | Existing day logs determine the displayed current operator/trainee and next workflow view. |
 | FR-016 | Should | The launch workflow shall support selecting an active trainee/launcher where the UI exposes that operation. | A launch recorded for the active trainee stores that service number while remaining authorized to the squadron. |
 

@@ -109,18 +109,13 @@ async def test_after_the_inspection_what_was_brought_forward_is_fixed(repos, win
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("saved", "trainee"), [
-    ("GONE", {"service_no": "GONE", "name": "GONE"}),
-    ("MOVED", {"service_no": "MOVED", "name": "MOVED"}),
-    ("", None),
-    (None, None),
-])
-async def test_today_shows_whoever_was_saved_as_the_trainee(saved, trainee, repos, winches):
-    saved_day(repos, inspection=INSPECTION, sign_ons=(SignOn(**BY_OP_A, trainee=saved),))
+@pytest.mark.parametrize("trainee", ["CHECKER", "GONE", None])
+async def test_today_gives_the_trainees_number_but_never_their_name(trainee, repos, winches):
+    saved_day(repos, inspection=INSPECTION, sign_ons=(SignOn(**BY_OP_A, trainee=trainee),))
 
     today = await winches.today(CALLER, 1)
 
     assert today.stage == "launch"
     assert today.signed_on.model_dump() == {
-        "operator": {"service_no": "OP-A", "name": "Jane Smith"}, "trainee": trainee,
+        "operator": {"service_no": "OP-A", "name": "Jane Smith"}, "trainee_sn": trainee,
     }
