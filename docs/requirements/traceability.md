@@ -26,7 +26,7 @@ tested.
 | Sign-on | no trainee; valid trainee; unknown number; wrong initials; trainee changed or removed after signing on; current operator as trainee; reload existing log; cross-squadron operator or trainee; before DI; after finish | Decision table, data-flow testing |
 | Cable check/launch gate | launch before cable check; after cable check; after finish; left/right drum; first and subsequent numbered launch; burn; undo; undo of a launch that is no longer the latest; undo after finish | State transition, concurrency, pairwise drum/burn combinations |
 | Corrections | neither drum differs; left only; right only; both; no brought-forward number; negative; maximum integer; failure part way through the DI | Boundary value analysis, transaction/atomicity testing |
-| Remarks/repairs | no previous launch; empty text; normal remark; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
+| Remarks/repairs | no previous launch; no launch chosen; empty text; too long text; normal remark; launch from another winch or day; launch undone, before and during the save; day not inspected; day finished; repair text in remarks panel; worker equals supervisor; worker or supervisor from another squadron; valid worker/supervisor; repeated append | Equivalence classes, decision table |
 | Finish day | no DI hours; equal stop/DI hours; lower stop hours; decimal stop hours; valid stop; second finish; launch after finish | Boundary values, state transition |
 | Retrieval/export | day boundary timestamps; no records; multiple sign-ons; different cable-check/finish operators; burns; remarks and repairs; more than 15 launches | Boundary/date testing, data mapping, oracle comparison |
 | Administration | role/resource/action matrix; valid CRUD; invalid role; audit fields; historical record correction; concurrent admin/operator changes | Decision table, authorization testing, audit/oracle comparison |
@@ -94,12 +94,11 @@ address or discuss in the portfolio:
 - `backend/tests/test_clashes.py` covers launches and steps taken at the same moment
   (SR-004). CI runs it on the Firestore emulator only. It passed on a real database
   on 2026-12-27, and has to be repeated there by hand;
-- remarks and repairs (FR-025–FR-028) are not saved until #156;
 - end-to-end browser and accessibility evidence is not equivalent to unit
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
   should show a successful run rather than only citing the YAML definition.
-- the app cannot add a repair (FR-026, FR-027) until #176;
+- repairs (FR-026, FR-027) cannot be added in the app, and are not saved, until #176;
 - shared-device isolation and administrative role workflows are target features
   not yet evidenced by the current implementation;
 - the exact applicable MOD JSP documents and compliance ownership still need

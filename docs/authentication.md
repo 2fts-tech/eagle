@@ -179,7 +179,7 @@ inside their own transaction, so the check and the work see the same data.
 - Individual-operator principals may access only winches in the resolved
   operator's squadron.
 
-Every endpoint under `/winches/{winch_id}` makes this check, except the two for remarks and repairs, which answer `501` and touch nothing until #156. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`.
+Every endpoint under `/winches/{winch_id}` makes this check, except the one for repairs, which answers `501` and touches nothing until #176. An undo looks for the launch only in that winch's day, so another winch's launch is refused with `409`. A remark does the same, and answers `404`.
 
 ### Users
 

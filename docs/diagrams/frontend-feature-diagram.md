@@ -188,17 +188,17 @@ loads.
    or removes one after each launch or undo. It sends them through `saveLaunch`
    from `useDayOps()`, which shows a failure and loads the day again after a
    refusal.
-5. **Remarks:** `RemarksRepairsPanel` sends a remark to the API itself. Nothing in
-   the app shows remarks, so no other state changes. The export has
-   room for them. Until #156 the API saves none: it answers 501, and the panel shows
-   "Remarks cannot be saved yet". Repairs cannot be added in the app at the moment.
+5. **Remarks:** `RemarksRepairsPanel` sends a remark to the API itself, then hands the
+   saved one to `addRemark` from `useDayOps()`, which adds it to `today`. The list shows
+   only remarks whose launch is still in `LaunchOpsProvider`, so an undo takes its
+   remarks off the screen at once. Repairs cannot be added in the app until #176.
 
 ## Feature Slices Directory Map
 
 | Slice | Primary Path | State / Reducer | Key Responsibilities |
 |---|---|---|---|
-| `day-ops` | `src/features/day-ops/` | None, holds `today` from the API | Loading the day, its four steps, `SignOnPanel`, `FinishDayPanel`, `SkylogValues` |
+| `day-ops` | `src/features/day-ops/` | None, holds `today` from the API | Loading the day, its four steps, its remarks, `SignOnPanel`, `FinishDayPanel`, `SkylogValues` |
 | `launch-ops` | `src/features/launch-ops/` | `launchReducer.ts` | Launch and undo, launch counts, `LaunchPanel`, `DrumControl` |
-| `remarks-repairs` | `src/features/remarks-repairs/` | None | Sending a remark, `RemarksRepairsPanel` |
+| `remarks-repairs` | `src/features/remarks-repairs/` | None | Sending a remark and listing the day's, `RemarksRepairsPanel` |
 | `trainee-ops` | `src/features/trainee-ops/` | None, holds the active driver | Who is driving, `TraineePanel` with the form to change the trainee |
 | `winch-ops` | `src/features/winch-ops/` | None | `WinchSelectPanel`, `DailyInspectionPanel`, the export request, the development reset |
