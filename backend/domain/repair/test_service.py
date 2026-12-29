@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from core.errors import Conflict, Forbidden, NotFound
+from core.errors import Conflict, Forbidden, NotFound, RuleViolation
 from core.principal import Principal
 from domain.day_log.entities import Day, Finish, Inspection, Step
 from domain.launch.entities import Launch
@@ -69,7 +69,9 @@ async def assert_refused(call, repos, error: type[Exception], message: str) -> N
 ACTIONS = pytest.mark.parametrize("act", [
     lambda repairs, winch_id: repairs.add(CALLER, winch_id, NEW),
     lambda repairs, winch_id: repairs.get(CALLER, winch_id, str(ID)),
-], ids=["add", "get"])
+    lambda repairs, winch_id: repairs.sign(CALLER, winch_id, str(ID), "worker"),
+    lambda repairs, winch_id: repairs.delete(CALLER, winch_id, str(ID)),
+], ids=["add", "get", "sign", "delete"])
 
 
 @pytest.mark.asyncio
@@ -180,4 +182,73 @@ async def test_a_repair_with_no_launch_is_read_without_one(repos, repairs):
 
 @pytest.mark.asyncio
 async def test_a_repair_that_is_not_there_is_not_found(repos, repairs):
-    await assert_refused(repairs.get(CALLER, 1, str(ID)), repos, NotFound, "Repair not found")
+    for call in (repairs.get(CALLER, 1, str(ID)), repairs.sign(CALLER, 1, str(ID), "worker"),
+                 repairs.delete(CALLER, 1, str(ID))):
+        await assert_refused(call, repos, NotFound, "Repair not found")
+
+
+# --- Sign ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("role", "other"), [("worker", "supervisor"), ("supervisor", "worker")])
+@pytest.mark.parametrize("already", [None, BY_OP_B])
+async def test_signing_records_the_caller_and_the_time_and_keeps_the_rest(role, other, already, repos, repairs):
+    """The day is not looked at, because a repair can be signed at any time."""
+    saved = saved_repair(repos, **{other: already})
+
+    view = await repairs.sign(CALLER, 1, str(ID), role)
+
+    signed = replace(saved, **{role: Step(service_no="OP-A", timestamp=NOW)})
+    repos.repairs.save.assert_awaited_once_with(1, signed)
+    assert view.model_dump() == {
+        "id": str(ID), "text": "New rope", "launch_id": "launch-1", "added_at": NINE,
+        role: JANE, other: BOB if already else None,
+    }
+    repos.days.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_signing_again_as_the_same_role_changes_nothing(repos, repairs):
+    saved_repair(repos, worker=BY_OP_A, supervisor=BY_OP_B)
+
+    view = await repairs.sign(CALLER, 1, str(ID), "worker")
+
+    assert view.worker.model_dump() == JANE
+    repos.repairs.save.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("role", "signed", "error", "message"), [
+    ("worker", {"worker": BY_OP_B}, Conflict, "Someone else has already signed as the worker."),
+    ("supervisor", {"supervisor": BY_OP_B}, Conflict, "Someone else has already signed as the supervisor."),
+    ("supervisor", {"worker": BY_OP_A}, RuleViolation, "You signed as the worker, so someone else must be the supervisor."),
+    ("worker", {"supervisor": BY_OP_A}, RuleViolation, "You signed as the supervisor, so someone else must be the worker."),
+])
+async def test_the_worker_and_the_supervisor_are_two_people_and_neither_is_replaced(
+    role, signed, error, message, repos, repairs
+):
+    saved_repair(repos, **signed)
+
+    await assert_refused(repairs.sign(CALLER, 1, str(ID), role), repos, error, message)
+
+
+# --- Delete ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed", [{}, {"worker": BY_OP_B}, {"supervisor": BY_OP_B}], ids=["neither", "worker", "supervisor"])
+async def test_a_repair_can_be_deleted_until_both_have_signed(signed, repos, repairs):
+    saved_repair(repos, **signed)
+
+    await repairs.delete(CALLER, 1, str(ID))
+
+    repos.repairs.delete.assert_awaited_once_with(1, str(ID))
+
+
+@pytest.mark.asyncio
+async def test_a_fully_signed_repair_cannot_be_deleted(repos, repairs):
+    saved_repair(repos, worker=BY_OP_A, supervisor=BY_OP_B)
+
+    await assert_refused(repairs.delete(CALLER, 1, str(ID)), repos, Conflict,
+                         "A repair that both people have signed cannot be deleted.")

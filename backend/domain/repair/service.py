@@ -1,13 +1,14 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 from core.clock import utc_now
-from core.errors import NotFound
+from core.errors import Conflict, NotFound, RuleViolation
 from core.principal import Principal
 from database.firestore import TransactionRunner
 from domain.auth.service import AuthorizationService
 from domain.day_log.entities import DayProgress, Step
-from domain.repair.entities import Repair
+from domain.repair.entities import Repair, Role
 from domain.repair.schema import RepairCreate, RepairDetail, RepairLaunch, RepairView
 from domain.repositories import Repos
 from domain.winch.entities import Winch
@@ -26,6 +27,13 @@ class RepairService:
 
     async def get(self, principal: Principal, winch_id: int, repair_id: str) -> RepairDetail:
         return await self._tx.read(lambda repos: self._get(repos, principal, winch_id, repair_id))
+
+    async def sign(self, principal: Principal, winch_id: int, repair_id: str, role: Role) -> RepairView:
+        """Can be done at any time, as long as nobody else has signed as that role."""
+        return await self._tx.run(lambda repos: self._sign(repos, principal, winch_id, repair_id, role))
+
+    async def delete(self, principal: Principal, winch_id: int, repair_id: str) -> None:
+        await self._tx.run(lambda repos: self._delete(repos, principal, winch_id, repair_id))
 
     async def _add(self, repos: Repos, principal: Principal, winch_id: int, payload: RepairCreate) -> RepairView:
         winch = await self._authz.winch(repos, principal, winch_id)
@@ -62,6 +70,29 @@ class RepairService:
             added_by=person(repair.added_by),
             launch=launch and RepairLaunch(drum=launch.drum, number=launch.number),
         )
+
+    async def _sign(
+        self, repos: Repos, principal: Principal, winch_id: int, repair_id: str, role: Role
+    ) -> RepairView:
+        winch = await self._authz.winch(repos, principal, winch_id)
+        repair = await self._find(repos, winch, repair_id)
+        signed = getattr(repair, role)
+        if signed and signed.service_no == principal.operator_sn:  # already, but the reply was lost
+            return await self._view(repos, winch, repair)
+        if signed:
+            raise Conflict(f"Someone else has already signed as the {role}.")
+        if principal.operator_sn in repair.signers:
+            other = "worker" if role == "supervisor" else "supervisor"
+            raise RuleViolation(f"You signed as the {other}, so someone else must be the {role}.")
+        signature = Step(service_no=principal.operator_sn, timestamp=self._now())
+        return await self._save(repos, winch, replace(repair, **{role: signature}))
+
+    async def _delete(self, repos: Repos, principal: Principal, winch_id: int, repair_id: str) -> None:
+        winch = await self._authz.winch(repos, principal, winch_id)
+        repair = await self._find(repos, winch, repair_id)
+        if repair.is_signed:
+            raise Conflict("A repair that both people have signed cannot be deleted.")
+        await repos.repairs.delete(winch.id, repair.id)
 
     async def _find(self, repos: Repos, winch: Winch, repair_id: str) -> Repair:
         repair = await repos.repairs.get(winch.id, repair_id)

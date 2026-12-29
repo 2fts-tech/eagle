@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, status
 
 from auth import Principal, get_current_principal
 from dependencies import get_repair_service
-from domain.repair.schema import RepairCreate, RepairDetail, RepairView
+from domain.repair.schema import RepairCreate, RepairDetail, RepairView, SignatureCreate
 from domain.repair.service import RepairService
 
 router = APIRouter(
@@ -30,3 +30,24 @@ async def get_repair(
     principal: Principal = Depends(get_current_principal),
 ):
     return await repairs.get(principal, winch_id, str(repair_id))
+
+
+@router.post("/{repair_id}/signatures", response_model=RepairView)
+async def sign_repair(
+    winch_id: int,
+    repair_id: UUID,
+    payload: SignatureCreate,
+    repairs: RepairService = Depends(get_repair_service),
+    principal: Principal = Depends(get_current_principal),
+):
+    return await repairs.sign(principal, winch_id, str(repair_id), payload.role)
+
+
+@router.delete("/{repair_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_repair(
+    winch_id: int,
+    repair_id: UUID,
+    repairs: RepairService = Depends(get_repair_service),
+    principal: Principal = Depends(get_current_principal),
+):
+    await repairs.delete(principal, winch_id, str(repair_id))

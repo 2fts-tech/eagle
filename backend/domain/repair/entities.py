@@ -20,5 +20,10 @@ class Repair:
 
     @property
     def signers(self) -> list[str]:
-        """The service numbers of those who have signed. Two when nothing is missing."""
+        """The service numbers of those who have signed."""
         return [step.service_no for step in (self.worker, self.supervisor) if step]
+
+    @property
+    def is_signed(self) -> bool:
+        """Whether both people have signed."""
+        return self.worker is not None and self.supervisor is not None

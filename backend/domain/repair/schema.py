@@ -17,6 +17,10 @@ class RepairCreate(BaseModel):
     signing_as: Role | None  # what the person adding it did, if anything. It counts as their signature
 
 
+class SignatureCreate(BaseModel):
+    role: Role
+
+
 class RepairView(BaseModel):
     """A repair as the winch screen lists it. A role is null until it is signed."""
 

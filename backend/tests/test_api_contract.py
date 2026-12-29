@@ -114,6 +114,8 @@ WINCH_ENDPOINTS = [
     ("POST", "/winches/{winch}/remarks", {"id": str(uuid4()), "text": "PLF", "launch_id": None}),
     ("POST", "/winches/{winch}/repairs", {"id": REPAIR_ID, "text": "Rope", "launch_id": None, "signing_as": "worker"}),
     ("GET", "/winches/{winch}/repairs/" + REPAIR_ID, None),
+    ("POST", "/winches/{winch}/repairs/" + REPAIR_ID + "/signatures", {"role": "worker"}),
+    ("DELETE", "/winches/{winch}/repairs/" + REPAIR_ID, None),
 ]
 
 
@@ -615,6 +617,14 @@ async def add_repair(
     return await call("POST", "/winches/1/repairs", json=body)
 
 
+async def sign_repair(repair_id: str, role: str | None) -> httpx.Response:
+    return await call("POST", f"/winches/1/repairs/{repair_id}/signatures", json={"role": role})
+
+
+async def delete_repair(repair_id: str) -> httpx.Response:
+    return await call("DELETE", f"/winches/1/repairs/{repair_id}")
+
+
 async def todays_repairs() -> list[dict]:
     return (await call("GET", "/winches/1/today")).json()["repairs"]
 
@@ -657,8 +667,52 @@ async def test_a_signer_can_read_one_repair(world):
 
 @pytest.mark.asyncio
 async def test_a_repair_that_does_not_exist_is_not_found(world):
-    assert_refused(await call("GET", f"/winches/1/repairs/{REPAIR_ID}"), 404, "Repair not found")
-    assert (await call("GET", "/winches/1/repairs/not-a-uuid")).status_code == 422
+    for method, path, body in (("GET", "", None), ("POST", "/signatures", {"role": "worker"}), ("DELETE", "", None)):
+        assert_refused(await call(method, f"/winches/1/repairs/{REPAIR_ID}{path}", json=body), 404, "Repair not found")
+        assert (await call(method, f"/winches/1/repairs/not-a-uuid{path}", json=body)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_two_people_sign_a_repair(world):
+    await open_today(world)
+    repair = (await add_repair()).json()
+
+    worked = await sign_repair(repair["id"], "worker")
+    assert_refused(await sign_repair(repair["id"], "supervisor"), 400,
+                   "You signed as the worker, so someone else must be the supervisor.")
+    sign_in("OP-A2")
+    assert_refused(await sign_repair(repair["id"], "worker"), 409, "Someone else has already signed as the worker.")
+    supervised = await sign_repair(repair["id"], "supervisor")
+    again = await sign_repair(repair["id"], "supervisor")
+
+    assert [response.status_code for response in (worked, supervised, again)] == [200] * 3
+    assert worked.json() == {**repair, "worker": ANN}
+    assert supervised.json() == again.json() == {**repair, "worker": ANN, "supervisor": AMY}
+    assert await todays_repairs() == [supervised.json()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["driver", None])
+async def test_a_signature_needs_a_role(role, world):
+    await open_today(world)
+    repair = (await add_repair()).json()
+
+    assert (await sign_repair(repair["id"], role)).status_code == 422
+    assert await todays_repairs() == [repair]
+
+
+@pytest.mark.asyncio
+async def test_a_repair_can_be_deleted_until_both_have_signed(world):
+    await open_today(world)
+    kept, deleted = [(await add_repair(signing_as="worker")).json()["id"] for _ in range(2)]
+    sign_in("OP-A2")
+    await sign_repair(kept, "supervisor")
+
+    response = await delete_repair(deleted)
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert_refused(await delete_repair(kept), 409, "A repair that both people have signed cannot be deleted.")
+    assert [repair["id"] for repair in await todays_repairs()] == [kept]
 
 
 @pytest.mark.asyncio
@@ -1108,6 +1162,8 @@ def test_the_api_has_only_these_endpoints():
         "POST /winches/{winch_id}/remarks",
         "POST /winches/{winch_id}/repairs",
         "GET /winches/{winch_id}/repairs/{repair_id}",
+        "DELETE /winches/{winch_id}/repairs/{repair_id}",
+        "POST /winches/{winch_id}/repairs/{repair_id}/signatures",
         "GET /health",
         "POST /dev/reset-testvgs",
     }
