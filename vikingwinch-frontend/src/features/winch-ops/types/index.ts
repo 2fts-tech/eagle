@@ -1,4 +1,4 @@
-import type {Person} from '../../../core/types';
+import type {Person, Remark} from '../../../core/types';
 
 export interface ExportRepair {
     text: string;
@@ -7,10 +7,11 @@ export interface ExportRepair {
 }
 
 export interface ExportLaunch {
+    id: string;
     number: number | null;
     is_burn: boolean;
+    launched_at: string;
     driver: Person;
-    remarks: string[];
     repairs: ExportRepair[];
 }
 
@@ -26,4 +27,5 @@ export interface WinchExport {
     cable_checked_by: Person | null;
     sign_ons: { operator: Person; trainee: Person | null; signed_on_at: string }[];
     launches: { left: ExportLaunch[]; right: ExportLaunch[] };
+    remarks: Remark[];
 }
