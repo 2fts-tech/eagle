@@ -1,6 +1,6 @@
 """When a repair can be added, and what is saved. No database needed."""
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -160,10 +160,11 @@ async def test_the_clock_is_read_after_the_winch_and_the_save_is_last(repos, tx,
 
 
 @pytest.mark.asyncio
-async def test_reading_a_repair_gives_what_a_signer_needs_to_see(repos, tx, repairs):
+async def test_reading_a_repair_gives_what_a_signer_needs_to_see_even_the_next_day(repos, tx, repairs):
     saved_repair(repos, worker=BY_OP_A)
+    tomorrow = RepairService(tx, now=lambda: NOW + timedelta(days=1))
 
-    view = await repairs.get(CALLER, 1, str(ID))
+    view = await tomorrow.get(CALLER, 1, str(ID))
 
     assert view.model_dump() == {
         "id": str(ID), "text": "New rope", "launch_id": "launch-1", "added_at": NINE,

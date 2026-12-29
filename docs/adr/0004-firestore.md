@@ -69,7 +69,8 @@ login is refused with 403.
   launch already there. The other steps answer 409, and the app loads the day again.
   The app makes the ID of a remark or a repair and keeps it until that is saved. The API answers
   an ID it already has with the saved one, so sending it again is safe, even after the finish.
-  The same signature sent again also changes nothing.
+  The same signature sent again also changes nothing. Deleting a repair again answers 404,
+  which means it is already gone.
   A sign-on has no such check and could be listed twice.
 - **A new remark or repair reads the day but does not change it.** A finish or an undo at
   the same moment does change the day, so one of the two runs again. Undoing a launch
@@ -126,6 +127,8 @@ fifty ended in a 503 for no reason, so the runner now tries again itself.
 
 The test database uses Google's own rules for refusing browsers, which do the same as
 `backend/firestore.rules`. That file has only been tested on the emulator.
+
+The clash tests for remarks and repairs are newer, and have only been run on the emulator.
 
 To repeat the clash tests, sign in to Google and run
 `CLASH_TEST_PROJECT=<project ID> pytest tests/test_clashes.py` from `backend/`. No other

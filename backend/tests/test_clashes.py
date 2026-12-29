@@ -3,7 +3,7 @@
 Each test makes its own winch and users under random IDs, so these can also run on a real database.
 """
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from itertools import count
 from random import randrange
@@ -18,6 +18,7 @@ from core.errors import Conflict, DatabaseUnavailable, Forbidden, NotFound
 from core.principal import Principal
 from database.firestore import PROJECT, TransactionRunner
 from domain.day_log.entities import Day
+from domain.day_log.repository import DayRepository
 from domain.day_log.schema import FinishCreate, InspectionCreate, SignOnCreate
 from domain.day_log.service import DayLogService
 from domain.launch.schema import LaunchCreate
@@ -240,37 +241,73 @@ async def test_a_repair_and_a_finish(new_world):
         assert len(await world.saved_repairs()) == (1 if day.finish_day is None else 0)
 
 
+@pytest.fixture
+def halfway(monkeypatch):
+    """Makes a second call when the first has read everything and is about to save, which chance rarely does.
+
+    It gets two seconds to finish first. If the database makes it wait for the first, it finishes afterwards.
+    """
+    def halfway(save: str, second_call: Callable[[], Awaitable]) -> list[asyncio.Future]:
+        real_save, calls = getattr(DayRepository, save), []
+
+        async def call_then_save(*args) -> None:
+            if not calls:
+                calls.append(asyncio.ensure_future(second_call()))
+                await asyncio.wait(calls, timeout=2)
+            await real_save(*args)
+
+        monkeypatch.setattr(DayRepository, save, call_then_save)
+        return calls
+
+    return halfway
+
+
 @pytest.mark.asyncio
-async def test_a_repair_and_an_undo_of_its_launch(new_world):
+async def test_a_repair_added_halfway_through_a_finish(new_world, halfway):
+    world = await new_world()
+    await world.open_day()
+    adding = halfway("save_finish", world.repair)
+
+    [finished] = await at_once(world.finish())
+    [added] = await at_once(*adding)
+
+    assert [isinstance(result, Conflict) for result in (added, finished)].count(True) == 1
+    _, day = await world.saved()
+    assert len(await world.saved_repairs()) == (1 if day.finish_day is None else 0)
+
+
+@pytest.mark.asyncio
+async def test_a_repair_added_halfway_through_an_undo_of_its_launch(new_world, halfway):
     """No repair may be left on a launch that is gone."""
-    for _ in range(REPEATS):
-        world = await new_world()
-        await world.open_day()
-        launch = await world.launch()
+    world = await new_world()
+    await world.open_day()
+    launch = await world.launch()
+    adding = halfway("delete_launch", lambda: world.repair(launch.id))
 
-        added, undone = await at_once(world.repair(launch.id), world.undo(launch.id))
+    await world.undo(launch.id)
+    [added] = await at_once(*adding)
 
-        assert undone is None
-        assert isinstance(added, (RepairView, NotFound))
-        assert [repair.launch_id for repair in await world.saved_repairs()] == (
-            [None] if isinstance(added, RepairView) else []
-        )
+    assert isinstance(added, (RepairView, NotFound))
+    assert [repair.launch_id for repair in await world.saved_repairs()] == (
+        [None] if isinstance(added, RepairView) else []
+    )
 
 
 @pytest.mark.asyncio
-async def test_a_signature_and_an_undo_of_the_launch(new_world):
+async def test_a_signature_halfway_through_an_undo_of_the_launch(new_world, halfway):
     """Both change the repair, and neither change may be lost."""
-    for _ in range(REPEATS):
-        world = await new_world()
-        await world.open_day()
-        launch = await world.launch()
-        repair = await world.repair(launch.id)
+    world = await new_world()
+    await world.open_day()
+    launch = await world.launch()
+    repair = await world.repair(launch.id)
+    signing = halfway("delete_launch", lambda: world.sign(world.me, repair.id, "worker"))
 
-        signed, undone = await at_once(world.sign(world.me, repair.id, "worker"), world.undo(launch.id))
+    await world.undo(launch.id)
+    [signed] = await at_once(*signing)
 
-        assert (type(signed), undone) == (RepairView, None)
-        [saved] = await world.saved_repairs()
-        assert (saved.launch_id, saved.signers) == (None, [world.tag])
+    assert isinstance(signed, RepairView)
+    [saved] = await world.saved_repairs()
+    assert (saved.launch_id, saved.signers) == (None, [world.tag])
 
 
 @pytest.mark.asyncio
