@@ -91,9 +91,10 @@ address or discuss in the portfolio:
 - no single requirements-to-test matrix was previously committed;
 - performance targets and representative load measurements are not stated in
   the application;
-- `backend/tests/test_clashes.py` covers launches and steps taken at the same moment
-  (SR-004). CI runs it on the Firestore emulator only. It passed on a real database
-  on 2026-12-27, and has to be repeated there by hand;
+- `backend/tests/test_clashes.py` covers launches, steps, remarks and repairs saved at the
+  same moment (SR-004). CI runs it on the Firestore emulator only. Launches and steps
+  passed on a real database on 2026-12-27. Remarks and repairs have not been run there,
+  and it has to be done by hand;
 - end-to-end browser and accessibility evidence is not equivalent to unit
   coverage;
 - the frontend CI workflow runs on pull requests, so a coursework report
